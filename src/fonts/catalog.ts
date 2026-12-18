@@ -4,8 +4,9 @@
 // scripts/fetch-fonts.ts into fonts/, never at run time).
 //
 // Every family here is TrueType-outline (glyf), because export writes CIDFontType2 / FontFile2 only (PDFium has no
-// FontFile3 path), and every licence allows a subset of it in a PDF. No file is fetched from a font service at
-// run time: the app serves the files from its own origin.
+// FontFile3 path), and every licence allows a subset of it in a PDF. No catalogue file is fetched from a font service
+// at run time: the app serves the files from its own origin. (A Google Fonts family that is not in the catalogue is
+// fetched for an exact name match only: src/fonts/google.ts.)
 //
 // Pure data and small helpers: no I/O, so the browser bundle and Node can both import it.
 
@@ -14,9 +15,10 @@ export type FamilyId = string;
 export type Classification = 'sans' | 'serif' | 'mono' | 'rounded' | 'script' | 'display';
 /** ISO 15924: Latin, and Japanese (Han + kana). */
 export type Script = 'latn' | 'jpan';
-/** SPDX ids. IPA: the IPA Font License Agreement v1.0 (OSI-approved). */
-export type Licence = 'OFL-1.1' | 'Apache-2.0' | 'IPA';
-export type Tier = 'core' | 'extended';
+/** SPDX ids. IPA: the IPA Font License Agreement v1.0 (OSI-approved). UFL: the Ubuntu Font Licence (Google Fonts). */
+export type Licence = 'OFL-1.1' | 'Apache-2.0' | 'IPA' | 'UFL-1.0';
+/** google: a Google Fonts family outside the catalogue (src/fonts/google.ts), offered only for its own name. */
+export type Tier = 'core' | 'extended' | 'google';
 
 /** Where a file comes from. `google` paths are relative to the google/fonts repository at GOOGLE_FONTS_COMMIT. */
 export type Source =
@@ -28,7 +30,7 @@ export type FontFileSpec = {
   /** File name in fonts/. */
   file: string;
   src: Source;
-  /** Upstream size in bytes (the GitHub listing at the pinned commit), for download budgets. */
+  /** Upstream size in bytes (the GitHub listing at the pinned commit), for download budgets; 0 when not listed. */
   bytes: number;
   /** A static weight, or the wght axis range of a variable file. */
   weight: number | [number, number];

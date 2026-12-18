@@ -2,6 +2,7 @@
 // the matcher's suggestions for the run's document font, then every bundled catalogue family by class, regular and
 // bold. Values are face ids the registry resolves: 'auto', a shipped id, or 'cat:<file>[@wght=…]'.
 import { CATALOG, type Family, type FontFileSpec } from '../src/fonts/catalog.ts';
+import { googleFamilyOfFile } from '../src/fonts/google.ts';
 import { suggestSubstitutes } from '../src/fonts/substitute.ts';
 import { catalogFaceId, parseCatalogFaceId } from '../src/model/fonts.ts';
 import { catalogSource } from './assets.ts';
@@ -29,7 +30,7 @@ const byFile = new Map(CATALOG.flatMap((fam) => fam.files.map((f) => [f.file, fa
 export function catalogLabel(id: string): string | null {
   const c = parseCatalogFaceId(id);
   if (!c) return null;
-  const fam = byFile.get(c.file);
+  const fam = byFile.get(c.file) ?? googleFamilyOfFile(c.file);
   const spec = fam?.files.find((f) => f.file === c.file);
   const w = c.variations?.wght ?? (typeof spec?.weight === 'number' ? spec.weight : 400);
   const wl = w >= 700 ? 'Bold' : w >= 600 ? 'Semibold' : w >= 500 ? 'Medium' : w <= 300 ? 'Light' : w < 400 ? `${w}` : 'Regular';
@@ -44,7 +45,7 @@ export function faceGroups(docFont: string | undefined, run: { bold: boolean; it
       flags: (run.serif ? 2 : 0) | (run.italic ? 64 : 0) }, { limit: 6, available: (f) => catalogSource(f) !== null });
     if (sugg.length) groups.push({ label: `Suggested for ${docFont.replace(/^[A-Z]{6}\+/, '')}`, options: sugg.map((s) => ({
       value: catalogFaceId(s.file, s.variations),
-      label: `${catalogLabel(catalogFaceId(s.file, s.variations))} · ${s.match === 'metric' ? 'same widths' : s.match === 'alias' ? 'named match' : 'similar'}`,
+      label: `${catalogLabel(catalogFaceId(s.file, s.variations))} · ${s.match === 'exact' ? 'same font' : s.match === 'metric' ? 'same widths' : s.match === 'alias' ? 'named match' : 'similar'}`,
     })) });
   }
   const byClass = new Map<string, FaceOption[]>();

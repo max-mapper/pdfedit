@@ -132,4 +132,6 @@ The source files' header comments are authoritative; this is the map.
   stats }` (exact paragraph replacements, headless; `bin/pdfedit.ts replace`). A longer text stays in its box and may
   overflow it.
 - `src/fonts/`: `suggestSubstitutes(info) → Suggestion[]` (the font matcher), `CATALOG` (the open font families
-  `scripts/fetch-fonts.ts` downloads), `prepareSubstitutes(doc, fonts)` (sets each document font's matched face).
+  `scripts/fetch-fonts.ts` downloads), `prepareSubstitutes(doc, fonts)` (sets each document font's matched face),
+  `googleFamily(key)` (a Google Fonts family for an exact name match; its files are `google/…` names that
+  `googleFileUrl` turns into the google/fonts repository URL at the index's commit).

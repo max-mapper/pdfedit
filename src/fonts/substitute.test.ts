@@ -5,9 +5,11 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { CATALOG, FAMILIES, catalogFiles, sourceUrl, type Tier } from './catalog.ts';
 import {
-  ALIASES, decodeFontName, describeSource, nearestWeight, panoseFromStyle, parseFontName, readSfntInfo, suggestSubstitutes,
+  ALIASES, decodeFontName, describeSource, familyKeys, nearestWeight, panoseFromStyle, parseFontName, readSfntInfo, suggestSubstitutes,
   weightFromStemV, type SourceFontInfo,
 } from './substitute.ts';
+import { googleFamilyOfFile, googleFileUrl } from './google.ts';
+import { GOOGLE_FONTS_INDEX_COMMIT } from './google-index.ts';
 
 const top = (info: SourceFontInfo, opts = {}) => {
   const s = suggestSubstitutes(info, opts);
@@ -205,6 +207,42 @@ test('Office fonts: Calibri → Carlito, Cambria → Caladea, Segoe UI → Selaw
   const n = top({ name: 'ArialNarrow-Bold' });
   assert.equal(n.family, 'noto-sans', 'Arial Narrow takes the narrowed Noto Sans');
   assert.equal(top({ name: 'CourierNewPSMT' }).family, 'cousine');
+});
+
+test('a Google Fonts family is an exact match for its own name: Inter, Roboto Condensed, Montserrat, Kosugi', () => {
+  const inter = top({ name: 'ABCDEF+Inter-Regular' });
+  assert.equal(inter.family, 'google:inter');
+  assert.equal(inter.file, 'google/ofl/inter/Inter[opsz,wght].ttf');
+  assert.deepEqual(inter.variations, { wght: 400 });
+  assert.equal(inter.match, 'exact');
+  const bi = top({ name: 'Inter-BoldItalic' });
+  assert.equal(bi.file, 'google/ofl/inter/Inter-Italic[opsz,wght].ttf');
+  assert.equal(bi.weight, 700);
+  assert.equal(top({ name: 'InterVariable' }).family, 'google:inter');
+  assert.equal(top({ name: 'RobotoCondensed-Bold' }).family, 'google:robotocondensed');
+  assert.equal(top({ name: 'Montserrat-Bold' }).family, 'google:montserrat', 'its own family, not the geometric-sans alias');
+  assert.equal(top({ name: 'Kosugi-Regular', script: 'jpan' }).family, 'google:kosugi');
+  // a family without Japanese leaves Japanese text to the Japanese families
+  assert.equal(top({ name: 'Inter-Regular', script: 'jpan' }).family, 'noto-sans-jp');
+  assert.equal(googleFileUrl(inter.file), `https://raw.githubusercontent.com/google/fonts/${GOOGLE_FONTS_INDEX_COMMIT}/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf`);
+  assert.equal(googleFamilyOfFile(inter.file)?.name, 'Inter');
+  // only for its own name, and never in a tier list without 'google'
+  assert.ok(!suggestSubstitutes({ name: 'ABCDEF+Quuxface' }).some((s) => s.family.startsWith('google:')));
+  assert.notEqual(top({ name: 'Inter-Regular' }, { tiers: ['core'] }).family, 'google:inter');
+});
+
+test('a catalogue family is exact for its own name, and is used before the Google Fonts copy', () => {
+  const o = top({ name: 'OpenSans-Regular' });
+  assert.equal(o.family, 'open-sans');
+  assert.equal(o.match, 'exact');
+  assert.equal(top({ name: 'Open Sans Bold' }).weight, 700);
+  // when the app does not have the catalogue's file, the Google Fonts copy of the same family
+  assert.equal(top({ name: 'OpenSans-Regular' }, { available: (f: string) => !f.startsWith('OpenSans') }).family, 'google:opensans');
+  assert.equal(top({ name: 'NotoSans-Regular' }).match, 'exact');
+  // Latin text in a fixed-pitch Japanese face still goes to its proportional sibling
+  assert.equal(top({ name: 'BIZUDGothic-Regular' }).family, 'biz-udpgothic');
+  assert.deepEqual(familyKeys('ABCDEF+Inter-Regular'), ['inter']);
+  assert.deepEqual(familyKeys('MS-Gothic'), ['msgothic']);
 });
 
 test('unknown names fall back on the descriptor: serif flag, weight, fixed pitch, italic angle', () => {

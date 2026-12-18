@@ -4,7 +4,8 @@ import { defineConfig, type Plugin } from 'vite';
 import { CATALOG } from '../src/fonts/catalog.ts';
 
 // The standalone PDF editor (app/). PDFium runs in a module worker; its WASM, HarfBuzz's WASM and the Noto fonts are
-// assets of this build, so the app needs nothing from another host. Build:
+// assets of this build. The one request to another host: a document font named for a Google Fonts family the build
+// does not bundle (src/fonts/google.ts) loads that family's file from the google/fonts repository. Build:
 //   npx vite build app --config app/vite.config.ts --outDir ../dist-app --emptyOutDir
 
 // Font files whose licence forbids renaming them (the IPA licence, Art. 3.2): emitted as assets/<file>, without the

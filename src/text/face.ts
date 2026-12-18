@@ -148,9 +148,11 @@ export function loadFace(bytes: Uint8Array, opts: { variations?: Record<string, 
   };
 }
 
-/** A glyph's width in PDF glyph space (1000 units per em), as written to /W and used by the emitter. */
+/** A glyph's width in PDF glyph space (1000 units per em), as written to /W and used by the emitter. A whole number:
+ *  PDFium reads /W widths as integers, so a fraction (a 2048-unit font's 764.65) would put every later glyph short
+ *  there; the emitter's TJ adjustments carry the fraction instead. */
 export function pdfWidth(face: Face, gid: number): number {
-  return Math.round((face.advance(gid) * 1000 * 100) / face.upem) / 100;
+  return Math.round((face.advance(gid) * 1000) / face.upem);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

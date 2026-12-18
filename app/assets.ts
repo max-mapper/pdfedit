@@ -6,6 +6,7 @@ import jpUrl from '../fonts/NotoSansJP-VF.ttf?url';
 import subsetWasmUrl from 'harfbuzzjs/dist/harfbuzz-subset.wasm?url';
 import oflUrl from '../fonts/OFL.txt?url';
 import { loadFonts, type FontRegistry } from '../src/model/fonts.ts';
+import { googleFileUrl } from '../src/fonts/google.ts';
 
 export const FONT_URLS = { 'NotoSans-Regular.ttf': sansUrl, 'NotoSans-Bold.ttf': sansBoldUrl, 'NotoSansJP-VF.ttf': jpUrl } as const;
 
@@ -22,11 +23,12 @@ const CATALOG_URLS = import.meta.glob([
 const catalogUrl = new Map(Object.entries(CATALOG_URLS).map(([path, url]) => [path.slice(path.lastIndexOf('/') + 1), url]));
 let override: ((file: string) => string | null) | null = null;
 /** Where catalogue files come from instead of this build's assets (null: this build's own). Call before a catalogue
- *  face is first loaded, in each thread that loads fonts. */
+ *  face is first loaded, in each thread that loads fonts. A Google Fonts family (src/fonts/google.ts) the source does
+ *  not give is fetched from the google/fonts repository. */
 export function setCatalogSource(source: ((file: string) => string | null) | null): void {
   override = source;
 }
-export const catalogSource = (file: string): string | null => (override ? override(file) : catalogUrl.get(file) ?? null);
+export const catalogSource = (file: string): string | null => (override ? override(file) : catalogUrl.get(file)) ?? googleFileUrl(file);
 export { oflUrl, subsetWasmUrl };
 
 /** The font registry (HarfBuzz loaded with this build's hb-subset WASM). */

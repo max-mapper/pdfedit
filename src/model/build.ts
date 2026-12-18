@@ -210,9 +210,9 @@ export function sourceLinesOf(p: Paragraph, inp: { lines: number[][]; marker: nu
   for (let o = 0; o < n; o = next(o)) {
     if (at[o] < 0) continue;
     const c = chars[ink[at[o]].ci];
-    x[o] = round(pos(c), 2);
+    x[o] = round(pos(c), 4);
     const q = next(o);
-    adv[o] = round(q < n && at[q] >= 0 && lineOf(q) === lineOf(o) ? pos(chars[ink[at[q]].ci]) - pos(c) : right(c) - pos(c), 2);
+    adv[o] = round(q < n && at[q] >= 0 && lineOf(q) === lineOf(o) ? pos(chars[ink[at[q]].ci]) - pos(c) : right(c) - pos(c), 4);
   }
   // inserted characters: between two characters of one line they share the gap; elsewhere they have no advance
   for (let o = 0; o < n;) {
@@ -227,10 +227,10 @@ export function sourceLinesOf(p: Paragraph, inp: { lines: number[][]; marker: nu
     const from = a ? right(a) : null;
     const gap = same ? Math.max(0, pos(b!) - from!) / (e - o) : null;
     for (let k = o; k < e; k++) {
-      x[k] = from === null ? null : round(from + (gap ?? 0) * (k - o), 2);
-      adv[k] = gap === null ? null : round(gap, 2);
+      x[k] = from === null ? null : round(from + (gap ?? 0) * (k - o), 4);
+      adv[k] = gap === null ? null : round(gap, 4);
     }
-    if (same && pv >= 0) adv[pv] = round(right(a!) - pos(a!), 2);
+    if (same && pv >= 0) adv[pv] = round(right(a!) - pos(a!), 4);
     o = e;
   }
   const L = starts.length;

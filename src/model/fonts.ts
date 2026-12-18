@@ -11,6 +11,7 @@ import { loadFace } from '../text/face.ts';
 import { loadHarfBuzz } from '../text/hb.ts';
 import type { LoadOptions } from '../text/hb.ts';
 import type { FontRef, Run } from './types.ts';
+import { googleFileUrl } from '../fonts/google.ts';
 
 export const SHIPPED_FILES = ['NotoSans-Regular.ttf', 'NotoSans-Bold.ttf', 'NotoSansJP-VF.ttf'] as const;
 export type FontFile = (typeof SHIPPED_FILES)[number];
@@ -93,13 +94,14 @@ export class FontRegistry {
     this.catSource = catSource;
   }
 
-  /** Loads catalogue files (fonts/ in Node, or the source given to loadFonts); returns the ones now available. */
+  /** Loads catalogue files (fonts/ in Node, or the source given to loadFonts; a Google Fonts file from its URL when
+   *  no source is given); returns the ones now available. */
   async ensure(files: string[]): Promise<Set<string>> {
     const ok = new Set<string>();
     await Promise.all([...new Set(files)].map(async (file) => {
       if (this.catBytes.has(file)) { ok.add(file); return; }
       try {
-        const src = this.catSource ? await this.catSource(file) : isNode() ? new URL(FONTS_DIR + file, import.meta.url) : null;
+        const src = this.catSource ? await this.catSource(file) : googleFileUrl(file) ?? (isNode() ? new URL(FONTS_DIR + file, import.meta.url) : null);
         if (src === null) return;
         this.catBytes.set(file, await fetchBytes(src)); ok.add(file);
       } catch { /* not available */ }

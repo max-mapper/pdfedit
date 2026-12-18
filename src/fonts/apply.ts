@@ -1,7 +1,8 @@
 // Font substitution applied to a document: for every document font that edited text is
 // set in, the best catalogue face the registry can load, per script (Latin or Japanese text) and weight. Runs in
-// that font are then laid out (and exported) in it instead of the generic Noto face. Local only: names, descriptor
-// flags and weights go into the matcher; no text or font data leaves the machine.
+// that font are then laid out (and exported) in it instead of the generic Noto face. Names, descriptor flags and
+// weights go into the matcher; no text or font data leaves the machine. A face from a Google Fonts family is
+// downloaded by its URL (src/fonts/google.ts).
 import type { Doc } from '../model/types.ts';
 import { catalogFaceId, hasCjk, parseCatalogFaceId, type FontRegistry } from '../model/fonts.ts';
 import { suggestSubstitutes, type Suggestion } from './substitute.ts';

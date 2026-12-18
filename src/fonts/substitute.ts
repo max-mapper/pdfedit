@@ -8,11 +8,14 @@
 //      W1–W12, weight letter codes, HG suffixes);
 //   2. a curated alias table names the families for well-known fonts (Arial → Arimo, metric-compatible; Kozuka Gothic
 //      → Noto Sans JP; MS Gothic → IPAGothic for Japanese text, metric-compatible; Myriad → Source Sans 3; …);
-//   3. every family that covers the script the new text needs is scored on classification, alias rank, weight,
+//   3. a name that is a family's own name (Noto Sans, or a Google Fonts family such as Inter, src/fonts/google.ts) is
+//      an exact match: that family comes first;
+//   4. every family that covers the script the new text needs is scored on classification, alias rank, weight,
 //      width (nominal, or measured from glyph widths), slant, pitch and x-height, and the best few are returned with
 //      the instance to load (file and variation coordinates).
 
 import { CATALOG, type Classification, type Family, type FamilyId, type FontFileSpec, type Tier } from './catalog.ts';
+import { familyKey, googleFamily } from './google.ts';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Types
@@ -92,8 +95,9 @@ export type Suggestion = {
   synthesizeItalic: boolean;
   /** 0–1, higher is better; comparable within one call. */
   score: number;
-  /** metric: reproduces the original's widths (Arimo for Arial); alias: named for this font; similar: by style. */
-  match: 'metric' | 'alias' | 'similar';
+  /** exact: the font's own family (Inter for Inter-Regular); metric: reproduces the original's widths (Arimo for
+   *  Arial); alias: named for this font; similar: by style. */
+  match: 'exact' | 'metric' | 'alias' | 'similar';
   reasons: string[];
 };
 
@@ -232,6 +236,25 @@ export function parseFontName(input: string | Uint8Array): ParsedName {
   if (weight === undefined && glued) weight = (isHg ? HG_CODES : LETTER_CODES)[glued[1].toLowerCase()];
   const key = `${base}${style}`.toLowerCase().replace(/[^a-z0-9぀-ヿ㐀-鿿+]/g, '');
   return { base, key, tokens, weight, width, italic };
+}
+
+/** Family keys (familyKey) a font name may be the exact family of: the PostScript family before the first hyphen
+ *  (Inter-Regular → inter, RobotoCondensed-Bold → robotocondensed) and the name without its trailing weight and
+ *  slant words (Open Sans Bold → opensans), each also without a trailing Variable / VF. Keys under 3 characters are
+ *  left out (MS-Gothic gives msgothic, not ms). */
+export function familyKeys(input: string | Uint8Array): string[] {
+  const { base } = parseFontName(input);
+  const keys: string[] = [];
+  const add = (s: string) => {
+    const k = familyKey(s);
+    for (const x of [k, k.replace(/(?:variable|var|vf)$/, '')]) if (x.length >= 3 && !keys.includes(x)) keys.push(x);
+  };
+  add(base.split('-')[0]);
+  const t = tokenize(base);
+  const style = (w: string) => { const l = w.toLowerCase(); return l in WEIGHT_WORDS || ITALIC_WORDS.has(l) || l === 'mt' || l === 'ps'; };
+  while (t.length > 1 && style(t[t.length - 1])) t.pop();
+  add(t.join(''));
+  return keys;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -561,13 +584,22 @@ export function suggestSubstitutes(info: SourceFontInfo, opts: SuggestOptions = 
   listed = listed.filter((id, i) => listed.indexOf(id) === i);
   const available = opts.available;
   const isAvailable = (file: string): boolean => !available ? true : typeof available === 'function' ? available(file) : available.has(file);
+  // the font's own family: a catalogue family of that name, else the Google Fonts family (fetched when used)
+  const keys = familyKeys(info.name);
+  if (info.familyName) for (const k of familyKeys(info.familyName)) if (!keys.includes(k)) keys.push(k);
+  // (not for a catalogue family handed to its proportional sibling: the download would undo that choice)
+  const swapped = (f: Family) => f.pitch === 'fixed' && !!f.proportional && !wantFixed;
+  const google = keys.map(googleFamily).find((f) => f !== undefined && !CATALOG.some((c) => swapped(c) && familyKey(c.name) === familyKey(f.name)));
 
   const scored: (Suggestion & { cost: number })[] = [];
-  for (const f of CATALOG) {
+  for (const f of google ? [...CATALOG, google] : CATALOG) {
     if (!f.scripts.includes(script)) continue;
     if (opts.tiers && !opts.tiers.includes(f.tier)) continue;
     const reasons: string[] = [];
     let cost = 0;
+    // its own family is exact (but a fixed-pitch Japanese face still hands Latin text to its proportional sibling)
+    const exact = keys.includes(familyKey(f.name)) && !swapped(f);
+    if (exact) { cost -= 3; reasons.push(f.tier === 'google' ? 'the same family (Google Fonts)' : 'the same family'); }
 
     const rank = listed.indexOf(f.id);
     if (rank >= 0) { cost += 0.3 * rank; reasons.push(`named for ${alias!.label}`); }
@@ -575,8 +607,8 @@ export function suggestSubstitutes(info: SourceFontInfo, opts: SuggestOptions = 
     else cost += 0.25;                                                   // an unrecognised name: every choice is a guess
     // by style alone, the generic family of the class comes first (Noto Sans, not Arimo, for an unknown sans)
     if (rank < 0 && DEFAULTS[script][src.classification] !== f.id) cost += 0.1;
-    const metric = rank === 0 && (script === 'latn' ? alias?.metric : alias?.metricJpan) === true;
-    if (metric) reasons.push(`metric-compatible with ${alias!.label}`);
+    const metric = exact || (rank === 0 && (script === 'latn' ? alias?.metric : alias?.metricJpan) === true);
+    if (metric && !exact) reasons.push(`metric-compatible with ${alias!.label}`);
 
     const cc = CLASS_COST[src.classification][f.classification];
     cost += cc;
@@ -614,18 +646,21 @@ export function suggestSubstitutes(info: SourceFontInfo, opts: SuggestOptions = 
       if (Math.abs(src.xHeight - m.xHeight) <= 25) reasons.push('x-height close');
     }
     if (script === 'latn' && f.scripts.includes('jpan') && rank < 0) cost += 0.15;
-    if (f.tier === 'extended') cost += 0.05;
+    if (f.tier !== 'core') cost += 0.05;
 
     if (!isAvailable(inst.file.file)) continue;
     scored.push({
       family: f.id, name: f.name, file: inst.file.file, ...(inst.variations ? { variations: inst.variations } : {}),
       weight: inst.weight, width: inst.width, italic: inst.italic, synthesizeItalic: synth,
-      score: Math.round((1 / (1 + cost)) * 1000) / 1000, match: metric ? 'metric' : rank >= 0 ? 'alias' : 'similar',
+      score: Math.round((1 / (1 + Math.max(0, cost))) * 1000) / 1000, match: exact ? 'exact' : metric ? 'metric' : rank >= 0 ? 'alias' : 'similar',
       reasons, cost,
     });
   }
-  scored.sort((a, b) => a.cost - b.cost || a.family.localeCompare(b.family));
-  return scored.slice(0, opts.limit ?? 5).map(({ cost: _c, ...s }) => s);
+  // a catalogue copy of the same family, when the app has its file, is used instead of the download
+  const local = scored.some((x) => x.match === 'exact' && !x.family.startsWith('google:'));
+  const kept = local ? scored.filter((x) => !x.family.startsWith('google:')) : scored;
+  kept.sort((a, b) => a.cost - b.cost || a.family.localeCompare(b.family));
+  return kept.slice(0, opts.limit ?? 5).map(({ cost: _c, ...s }) => s);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
