@@ -341,8 +341,12 @@ worker.onmessage = async (e: MessageEvent<Res>) => {
     if (!v || !doc) return;
     if (m.page && !doc.pages[m.n]) {
       doc.pages[m.n] = m.page;
-      // the matched substitute for each of the page's fonts, loaded before its boxes are laid out (src/fonts/apply.ts)
-      if (fonts) await prepareSubstitutes(doc, fonts, { pages: [m.n], all: true }).catch(() => []);
+      // the matched substitute for each of the page's fonts (src/fonts/apply.ts) loads meanwhile: the boxes are usable
+      // at once, and are laid out again in the matched faces when those arrive (a download can take a while)
+      if (fonts) {
+        const d = doc, n = m.n;
+        prepareSubstitutes(d, fonts, { pages: [n], all: true }).then((rows) => { if (rows.length && doc === d) fontsArrived(views[n]); }, () => {});
+      }
       v.detectMs = m.detectMs;
       v.chars = m.chars;
       buildFrames(v);
@@ -537,6 +541,27 @@ function paint(v: PageView) {
   const page = pageOf(v.n);
   if (page && editor) v.overlay.drawAll(page, laidFn(v.n));
   else v.over.getContext('2d')!.clearRect(0, 0, v.over.width, v.over.height);
+}
+
+/** A page's matched faces finished loading after its boxes were shown: its boxes are laid out again in them, and a
+ *  page with edits is committed again so the export uses them too. */
+function fontsArrived(v: PageView | undefined) {
+  const page = v ? pageOf(v.n) : undefined;
+  if (!v || !page || !editor?.cache) return;
+  for (const b of page.boxes) editor.cache.invalidate(v.n, b.id);
+  const edited = page.boxes.filter((b) => b.edited);
+  if (edited.length) {
+    v.version++;
+    for (const b of edited) v.dirty.add(b.id);
+    if (v.inflight) send({ kind: 'invalidate', n: v.n, version: v.version });
+    scheduleCommit(v, IDLE_MS);
+  }
+  paint(v);
+  updateFrames(v);
+  if (sel && sel.page === v.n) {
+    placeEditbox();
+    if (editing) input.sync();
+  }
 }
 
 /** Redraws one box on its page's overlay (it gained or lost the focus). */

@@ -11,7 +11,10 @@ import { loadFace } from '../text/face.ts';
 import { loadHarfBuzz } from '../text/hb.ts';
 import type { LoadOptions } from '../text/hb.ts';
 import type { FontRef, Run } from './types.ts';
-import { googleFileUrl } from '../fonts/google.ts';
+import { GOOGLE_FILE_PREFIX, googleFileUrl } from '../fonts/google.ts';
+
+/** How long a Google Fonts file may take to download before the font is treated as unavailable (ms). */
+export const GOOGLE_FETCH_MS = 30_000;
 
 export const SHIPPED_FILES = ['NotoSans-Regular.ttf', 'NotoSans-Bold.ttf', 'NotoSansJP-VF.ttf'] as const;
 export type FontFile = (typeof SHIPPED_FILES)[number];
@@ -86,6 +89,8 @@ export class FontRegistry {
   private refOf = new Map<Face, FontRef>();
   private catBytes = new Map<string, Uint8Array>();
   private catSource: CatalogSource | null;
+  /** Each catalogue file's load, once per file: true when its bytes are here, false when it could not be loaded. */
+  private catLoads = new Map<string, Promise<boolean>>();
   /** document font name → 'latn' | 'jpan' → bold ('b') or regular ('r') → the catalogue face to set it in */
   private subs = new Map<string, SubstituteChoice>();
 
@@ -95,16 +100,25 @@ export class FontRegistry {
   }
 
   /** Loads catalogue files (fonts/ in Node, or the source given to loadFonts; a Google Fonts file from its URL when
-   *  no source is given); returns the ones now available. */
+   *  no source is given); returns the ones now available. Each file is requested once: callers asking for a file
+   *  that is loading share that load, and a file that failed to load is not requested again. A Google Fonts file
+   *  that takes longer than GOOGLE_FETCH_MS is given up. */
   async ensure(files: string[]): Promise<Set<string>> {
     const ok = new Set<string>();
     await Promise.all([...new Set(files)].map(async (file) => {
-      if (this.catBytes.has(file)) { ok.add(file); return; }
-      try {
-        const src = this.catSource ? await this.catSource(file) : googleFileUrl(file) ?? (isNode() ? new URL(FONTS_DIR + file, import.meta.url) : null);
-        if (src === null) return;
-        this.catBytes.set(file, await fetchBytes(src)); ok.add(file);
-      } catch { /* not available */ }
+      let load = this.catLoads.get(file);
+      if (!load) {
+        load = (async () => {
+          try {
+            const src = this.catSource ? await this.catSource(file) : googleFileUrl(file) ?? (isNode() ? new URL(FONTS_DIR + file, import.meta.url) : null);
+            if (src === null) return false;
+            this.catBytes.set(file, await fetchBytes(src, file.startsWith(GOOGLE_FILE_PREFIX) ? GOOGLE_FETCH_MS : 0));
+            return true;
+          } catch { return false; }
+        })();
+        this.catLoads.set(file, load);
+      }
+      if (await load) ok.add(file);
     }));
     return ok;
   }
@@ -199,12 +213,13 @@ export async function loadFonts(sources: Partial<Record<FontFile, FontSource>> =
 /** Node's default font folder, relative to this module (a variable, so bundlers do not glob the folder). */
 const FONTS_DIR = '../../fonts/';
 
-async function fetchBytes(src: FontSource): Promise<Uint8Array> {
+/** A font's bytes. `timeoutMs` (0: none) limits a download, its body included. */
+async function fetchBytes(src: FontSource, timeoutMs = 0): Promise<Uint8Array> {
   if (src instanceof Uint8Array) return src;
   if (src instanceof ArrayBuffer) return new Uint8Array(src);
   const url = src instanceof URL ? src : new URL(src, globalThis.location?.href ?? import.meta.url);
   if (url.protocol === 'file:' && isNode()) return readNode(url);
-  const res = await fetch(url);
+  const res = await fetch(url, timeoutMs > 0 ? { signal: AbortSignal.timeout(timeoutMs) } : undefined);
   if (!res.ok) throw new Error(`font ${url.href}: ${res.status}`);
   return new Uint8Array(await res.arrayBuffer());
 }
