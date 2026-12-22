@@ -3,7 +3,7 @@
 // that font are then laid out (and exported) in it instead of the generic Noto face. Names, descriptor flags and
 // weights go into the matcher; no text or font data leaves the machine. A face from a Google Fonts family is
 // downloaded by its URL (src/fonts/google.ts).
-import type { Doc, LaidBox } from '../model/types.ts';
+import type { Doc, LaidBox, Page } from '../model/types.ts';
 import { catalogFaceId, hasCjk, parseCatalogFaceId, type FontRegistry } from '../model/fonts.ts';
 import { suggestSubstitutes, type Suggestion } from './substitute.ts';
 
@@ -34,7 +34,8 @@ export function inexactFace(laid: LaidBox, fonts: FontRegistry): string | null {
 export async function prepareSubstitutes(doc: Doc, fonts: FontRegistry, opts: { pages?: number[]; limit?: number; all?: boolean } = {}): Promise<SubstitutionRow[]> {
   type Need = { font: string; script: 'latn' | 'jpan'; bold: boolean; italic: boolean; serif: boolean; program?: { upem: number; revision: number } };
   const needs = new Map<string, Need>();
-  const pages = opts.pages ? opts.pages.map((i) => doc.pages[i]).filter(Boolean) : doc.pages;
+  // pages not read yet (an editor reads a page when it is first shown) are empty slots: they have nothing to set
+  const pages = (opts.pages ? opts.pages.map((i) => doc.pages[i]) : Array.from(doc.pages)).filter((p): p is Page => !!p);
   for (const page of pages) for (const b of page.boxes) {
     if (!b.edited && !opts.all) continue;
     for (const p of b.paragraphs) for (const r of p.runs) {

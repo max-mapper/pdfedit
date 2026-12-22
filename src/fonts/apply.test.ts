@@ -31,3 +31,11 @@ test('edited runs in Times and Arial are set in their metric-compatible faces; t
   assert.match(r.font.name, /Arimo/);
   assert.equal(r.font.from, 'ArialMT');
 });
+
+test('pages not read yet (empty slots, as an editor sends them before a page is shown) are passed over', async () => {
+  const fonts = await loadFonts();
+  const doc: Doc = { pages: new Array(3) };
+  doc.pages[1] = { n: 1, w: 600, h: 800, boxes: [box('a', [run('Text', 'ArialMT')])] };
+  await assert.doesNotReject(prepareSubstitutes(doc, fonts, { all: true }));
+  await assert.doesNotReject(prepareSubstitutes(doc, fonts, { pages: [0, 1, 2] }));
+});

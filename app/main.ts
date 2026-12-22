@@ -321,6 +321,7 @@ worker.onmessage = async (e: MessageEvent<Res>) => {
     fonts.setBoldStyle(boldStyle());
     doc = { pages: new Array<Page>(m.sizes.length) };
     fontPages.clear();
+    rewritePending = false;
     fontLockNoted = false;
     editor = new Editor(doc, fonts);
     history = new History(editor);
@@ -594,6 +595,7 @@ function pageFonts(n: number) {
     const locked = applyFontLocks(n);
     if (rows.length) fontsArrived(views[n]);
     else if (views[n]) updateFrames(views[n]);
+    maybeRewrite();
     if (locked && !fontLockNoted) {
       fontLockNoted = true;
       msg(`Some boxes use a font with no exact match, so they stay as they are. Tick "Substitute fonts" to edit them in the closest open font.`);
@@ -1359,11 +1361,26 @@ ui.exportBody.addEventListener('click', reportClick);
 // ── re-render all text ──────────────────────────────────────────────────────────────────────────────────────
 // Every editable box on every page is marked edited (one undo step), so export sets all the text anew and it is all
 // drawn the same way, not only the boxes edited by hand.
+// A page is read when it is first shown, so pages not shown yet are read first (with their fonts), then it runs.
+let rewritePending = false;
 ui.rewrite.addEventListener('click', () => {
   if (!doc || !editor || !history) return;
   if (editing) stopEditing();
-  const loading = Array.from(doc.pages).filter((p) => !p).length;
-  if (loading) { msg(`${loading} page${loading === 1 ? ' is' : 's are'} still loading. Try again when every page is shown.`); return; }
+  rewritePending = true;
+  for (const v of views) {
+    if (doc.pages[v.n] || v.modelAsked) continue;
+    v.modelAsked = true;
+    send({ kind: 'render', req: ++reqSeq, n: v.n, scale: (THUMB_W * DPR) / v.w, source: 'orig', model: true });
+  }
+  maybeRewrite();
+});
+
+/** Runs a pending re-render once every page and its fonts are here. */
+function maybeRewrite() {
+  if (!rewritePending || !doc || !editor || !history) return;
+  const waiting = views.filter((v) => !doc!.pages[v.n] || !fontPages.has(v.n)).length;
+  if (waiting) { msg(`Reading ${waiting} page${waiting === 1 ? '' : 's'} before all the text is set anew…`); return; }
+  rewritePending = false;
   let boxes = 0, pages = 0;
   history.group(() => doc!.pages.forEach((_, n) => {
     const k = editor!.rewriteAll(n).length;
@@ -1373,7 +1390,7 @@ ui.rewrite.addEventListener('click', () => {
   const kept = locked ? ` ${locked} box${locked === 1 ? '' : 'es'} cannot be edited and stay${locked === 1 ? 's' : ''} as ${locked === 1 ? 'it is' : 'they are'}.` : '';
   msg(boxes ? `All text is set anew: ${boxes} box${boxes === 1 ? '' : 'es'} on ${pages} page${pages === 1 ? '' : 's'}. Undo reverses it.${kept}`
     : `Every editable box is already set anew.${kept}`);
-});
+}
 
 // ── export ──────────────────────────────────────────────────────────────────────────────────────────────────
 ui.export.addEventListener('click', async () => {
