@@ -34,9 +34,47 @@ export type ShippedFaceId = keyof typeof SHIPPED_FACES;
 
 const CJK_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Hangul}\u3000-\u303f\uff00-\uffef]/u;
 
-/** The weight of face a run is set in: a stroked bold (Run.strokeBold) is the regular face, stroked. */
-export function faceBold(run: Pick<Run, 'bold' | 'strokeBold'>): boolean {
-  return run.bold && !run.strokeBold;
+/** How bold text is drawn when it is laid out (FontRegistry.setBoldStyle). PDFs make bold text in two ways: a bold
+ *  face, or the regular face filled and stroked in the fill colour (Run.strokeBold), so the choice is per document.
+ *  - document: as the document draws it. A run the document strokes is the regular face stroked at the same line
+ *    width; any other bold run is the bold face (weight 700). Text made bold in the editor follows the box's own bold.
+ *  - face: every bold run in the face of this weight (600 semibold, 700 bold), not stroked.
+ *  - stroke: every bold run in the regular face, filled and stroked; the line width (a fraction of the size) is the
+ *    run's own when the document stroked it, else this one. */
+export type BoldStyle = { kind: 'document' } | { kind: 'face'; weight: number } | { kind: 'stroke'; width: number };
+export const DOCUMENT_BOLD: BoldStyle = { kind: 'document' };
+/** The line width of BoldStyle 'stroke' when the run has none of its own: 4% of the size. */
+export const STROKE_BOLD_WIDTH = 0.04;
+
+/** A bold style from its name: 'document', 'bold', 'semibold', 'face:<weight>', 'stroke' or 'stroke:<width>';
+ *  null for any other. */
+export function parseBoldStyle(s: string): BoldStyle | null {
+  const [k, v] = s.trim().toLowerCase().split(':');
+  const n = v === undefined ? NaN : Number(v);
+  if (k === 'document' && v === undefined) return DOCUMENT_BOLD;
+  if (k === 'bold' && v === undefined) return { kind: 'face', weight: 700 };
+  if (k === 'semibold' && v === undefined) return { kind: 'face', weight: 600 };
+  if (k === 'face' && Number.isInteger(n) && n >= 100 && n <= 1000) return { kind: 'face', weight: n };
+  if (k === 'stroke' && v === undefined) return { kind: 'stroke', width: STROKE_BOLD_WIDTH };
+  if (k === 'stroke' && n > 0 && n <= 0.2) return { kind: 'stroke', width: n };
+  return null;
+}
+
+/** Whether a run is set in a bold face under a bold style (a stroked bold is the regular face). */
+export function faceBold(run: Pick<Run, 'bold' | 'strokeBold'>, style: BoldStyle = DOCUMENT_BOLD): boolean {
+  if (!run.bold) return false;
+  return style.kind === 'face' || (style.kind === 'document' && !run.strokeBold);
+}
+
+/** The line width a run's glyphs are stroked with under a bold style, as a fraction of its size; 0: not stroked. */
+export function boldStroke(run: Pick<Run, 'bold' | 'strokeBold'>, style: BoldStyle = DOCUMENT_BOLD): number {
+  if (!run.bold || style.kind === 'face') return 0;
+  return style.kind === 'stroke' ? run.strokeBold || style.width : run.strokeBold ?? 0;
+}
+
+/** The weight of a bold face under a bold style. */
+export function boldWeight(style: BoldStyle): number {
+  return style.kind === 'face' ? style.weight : 700;
 }
 
 /** True when the text holds a CJK character (Han, kana, Hangul, CJK punctuation or full-width forms). */
@@ -98,6 +136,7 @@ export class FontRegistry {
   private catLoads = new Map<string, Promise<boolean>>();
   /** document font name → 'latn' | 'jpan' → bold ('b') or regular ('r') → the catalogue face to set it in */
   private subs = new Map<string, SubstituteChoice>();
+  private bold: BoldStyle = DOCUMENT_BOLD;
 
   constructor(bytes: Map<FontFile, Uint8Array>, catSource: CatalogSource | null = null) {
     this.bytes = bytes;
@@ -127,6 +166,17 @@ export class FontRegistry {
     }));
     return ok;
   }
+
+  /** How bold text is drawn (BoldStyle). A change of the bold face's weight drops the bold substitutes, so
+   *  prepareSubstitutes (src/fonts/apply.ts) chooses them again at the new weight. */
+  setBoldStyle(style: BoldStyle): void {
+    if (boldWeight(style) !== boldWeight(this.bold)) for (const k of [...this.subs.keys()]) if (k.endsWith('\u0000b')) this.subs.delete(k);
+    this.bold = style;
+  }
+  get boldStyle(): BoldStyle { return this.bold; }
+  /** Whether a run is set in a bold face, and the line width (a fraction of its size) it is stroked with: 0 for none. */
+  faceBold(run: Pick<Run, 'bold' | 'strokeBold'>): boolean { return faceBold(run, this.bold); }
+  boldStroke(run: Pick<Run, 'bold' | 'strokeBold'>): number { return boldStroke(run, this.bold); }
 
   /** Sets the face for runs in a document font (by its PDF name), for a script and weight. */
   setSubstitute(docFont: string, script: 'latn' | 'jpan', bold: boolean, choice: SubstituteChoice) {
@@ -174,7 +224,7 @@ export class FontRegistry {
   /** The face and font a run is laid out in. */
   /** `exact`: the face is the exact match of the run's own document font (src/fonts/substitute.ts). */
   resolve(run0: Pick<Run, 'text' | 'font' | 'bold' | 'italic' | 'strokeBold'>): { face: Face; font: FontRef; exact?: boolean } {
-    const run = { ...run0, bold: faceBold(run0) };
+    const run = { ...run0, bold: faceBold(run0, this.bold) };
     // a run picked into a catalogue face keeps it; a document font with a matched substitute is set in that
     if (run.font.source === 'shipped' && parseCatalogFaceId(run.font.name) && this.catBytes.has(parseCatalogFaceId(run.font.name)!.file))
       return { face: this.face(run.font), font: run.font };

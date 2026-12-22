@@ -194,3 +194,35 @@ test('gate: a keystroke (model update + layoutBox) under 16 ms on a 100-box page
   assert.ok(p50 < 8, `p50 ${p50} ms`);
   assert.equal(ed.history.length, 1);
 });
+
+test('bold styles: a stroked bold run is the regular face stroked as drawn, a bold or semibold face, or an outline', () => {
+  const heading = para('Heading', { run: { size: 10, bold: true, strokeBold: 0.04 } });
+  const body = para('Body', { run: { size: 10 } });
+  const b = box('b0', { x0: 100, x1: 300, y0: 660, y1: 700 }, [heading, body]);
+  const ed = new Editor(docOf(b), fonts);
+  const runsOf = () => ed.laid(0, 'b0').lines.map((l) => l.runs[0]);
+  try {
+    fonts.setBoldStyle({ kind: 'document' });
+    let [h, r] = runsOf();
+    assert.equal(h.stroke, 0.4, 'the line width the document drew it with');
+    assert.equal(h.font.bold, false, 'in the regular face');
+    assert.equal(r.stroke, undefined);
+    // a bold face, no outline
+    fonts.setBoldStyle({ kind: 'face', weight: 700 });
+    ed.cache!.clear();
+    [h] = runsOf();
+    assert.equal(h.stroke, undefined);
+    assert.equal(h.font.bold, true);
+    // an outline: the run's own width, and the default for bold text the document did not stroke
+    fonts.setBoldStyle({ kind: 'stroke', width: 0.05 });
+    ed.cache!.clear();
+    [h, r] = runsOf();
+    assert.equal(h.stroke, 0.4);
+    assert.equal(r.stroke, undefined, 'regular text is not outlined');
+    ed.setStyle(0, 'b0', 1, { bold: true });
+    // text made bold follows the box's own bold: stroked at the box's width
+    assert.equal(b.paragraphs[1].runs[0].strokeBold, 0.04);
+    ed.setStyle(0, 'b0', 1, { bold: false });
+    assert.equal(b.paragraphs[1].runs[0].strokeBold, undefined);
+  } finally { fonts.setBoldStyle({ kind: 'document' }); }
+});

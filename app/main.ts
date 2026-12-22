@@ -36,7 +36,7 @@ import { loadConnector, type Connector, type ConnectorHost } from './connector.t
 import { dragInUser, fromView, rectToPixels, rectToView, type ViewBox } from '../src/engine/view.ts';
 import type { PageReport } from '../src/export/export.ts';
 import type { FontRegistry } from '../src/model/fonts.ts';
-import { substituteRef, faceBold, hasCjk, parseCatalogFaceId } from '../src/model/fonts.ts';
+import { boldWeight, substituteRef, hasCjk, parseBoldStyle, parseCatalogFaceId } from '../src/model/fonts.ts';
 import { Editor, type Change, type StylePatch } from '../src/model/edit.ts';
 import { TextInput } from '../web/textinput.ts';
 import { caretLines, hitTest } from '../src/model/caret.ts';
@@ -90,7 +90,7 @@ const ui = {
   bx: $<HTMLInputElement>('bx'), by: $<HTMLInputElement>('by'), bw: $<HTMLInputElement>('bw'), bh: $<HTMLInputElement>('bh'),
   pin: $<HTMLInputElement>('pin'), split: $<HTMLButtonElement>('split'), merge: $<HTMLButtonElement>('merge'), boxinfo: $<HTMLParagraphElement>('boxinfo'),
   editText: $<HTMLButtonElement>('edit-text'), tbSplit: $<HTMLButtonElement>('tb-split'), tbMerge: $<HTMLButtonElement>('tb-merge'), tbFont: $<HTMLButtonElement>('tb-font'),
-  substitute: $<HTMLInputElement>('substitute'), sample: $<HTMLButtonElement>('sample'), bar: $<HTMLElement>('bar'), more: $<HTMLButtonElement>('more'), panelToggle: $<HTMLButtonElement>('panel-toggle'),
+  substitute: $<HTMLInputElement>('substitute'), boldStyle: $<HTMLSelectElement>('bold-style'), sample: $<HTMLButtonElement>('sample'), bar: $<HTMLElement>('bar'), more: $<HTMLButtonElement>('more'), panelToggle: $<HTMLButtonElement>('panel-toggle'),
   help: $<HTMLDialogElement>('help'), helpBtn: $<HTMLButtonElement>('help-btn'), helpClose: $<HTMLButtonElement>('help-close'),
   exportBody: $<HTMLDivElement>('export-body'),
   pageno: $<HTMLInputElement>('pageno'), pagecount: $<HTMLSpanElement>('pagecount'), stZoom: $<HTMLSpanElement>('st-zoom'),
@@ -318,6 +318,7 @@ worker.onmessage = async (e: MessageEvent<Res>) => {
   const m = e.data;
   if (m.kind === 'opened') {
     fonts = await fontsReady;
+    fonts.setBoldStyle(boldStyle());
     doc = { pages: new Array<Page>(m.sizes.length) };
     fontPages.clear();
     fontLockNoted = false;
@@ -561,7 +562,7 @@ function fontLock(n: number, b: Box): string | null {
   for (const p of b.paragraphs) for (const r of p.runs) {
     const name = r.font.source === 'document' ? r.font.name : r.font.from;
     if (!name) continue;                                              // a face the user picked
-    if (fonts.substituteFor(name, hasCjk(r.text) ? 'jpan' : 'latn', faceBold(r))?.match !== 'exact') return `${NO_EXACT} (${parseFontName(name).base})`;
+    if (fonts.substituteFor(name, hasCjk(r.text) ? 'jpan' : 'latn', fonts.faceBold(r))?.match !== 'exact') return `${NO_EXACT} (${parseFontName(name).base})`;
   }
   return null;
 }
@@ -611,6 +612,25 @@ ui.substitute.addEventListener('change', () => {
     updateFrames(v);
   }
   msg(ui.substitute.checked ? 'Fonts with no exact match are set in the closest open font.' : 'Only boxes whose fonts have an exact match can be edited.');
+});
+
+/** The bold style the menu asks for (src/model/fonts.ts BoldStyle). */
+const boldStyle = () => parseBoldStyle(ui.boldStyle.value) ?? { kind: 'document' as const };
+
+/** A new bold style: the bold faces are chosen again at its weight, and every page is laid out again in them. */
+ui.boldStyle.addEventListener('change', () => {
+  if (!fonts) return;
+  const weight = boldWeight(fonts.boldStyle);
+  fonts.setBoldStyle(boldStyle());
+  if (!doc) return;
+  if (boldWeight(fonts.boldStyle) !== weight) fontPages.clear();   // the bold faces are chosen again
+  for (const v of views) {
+    if (!pageOf(v.n)) continue;
+    if (!fontPages.has(v.n)) pageFonts(v.n);
+    fontsArrived(v);
+  }
+  const s = ui.boldStyle.selectedOptions[0]?.textContent ?? '';
+  msg(`${s}. Edited bold text is drawn this way.`);
 });
 
 /** A page's matched faces finished loading after its boxes were shown: its boxes are laid out again in them, and a
@@ -1020,7 +1040,7 @@ function commit(v: PageView) {
   const id = ++commitSeq;
   const L = laidFn(v.n);
   v.inflight = { id, version: v.version, rects: new Map(edited.map((b) => [b.id, drawnRect(b, L(b))])), ids: new Set(page.boxes.map((b) => b.id)) };
-  send({ kind: 'commit', n: v.n, id, version: v.version, page, scale: scaleFor(v), exact: !ui.substitute.checked });
+  send({ kind: 'commit', n: v.n, id, version: v.version, page, scale: scaleFor(v), exact: !ui.substitute.checked, bold: boldStyle() });
   updateStatus();
 }
 
@@ -1347,7 +1367,7 @@ ui.export.addEventListener('click', async () => {
   ui.export.disabled = true;
   ui.export.textContent = 'Exporting…';
   ui.exportBody.replaceChildren(h('p', { class: 'muted' }, 'Writing and verifying…'));
-  send({ kind: 'export', id: exportPending, doc: { pages: doc.pages }, exact: !ui.substitute.checked });
+  send({ kind: 'export', id: exportPending, doc: { pages: doc.pages }, exact: !ui.substitute.checked, bold: boldStyle() });
 });
 function onExported(m: Extract<Res, { kind: 'exported' }>) {
   if (m.id !== exportPending) return;

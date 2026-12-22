@@ -473,13 +473,16 @@ function applyStyle(box: Box, para: number | null, patch: StylePatch): void {
   const paras = para === null ? box.paragraphs : [box.paragraphs[para]];
   // a change of anything but colour or underline sets the text anew: the source lines no longer apply
   const restyled = Object.keys(patch).some((k) => k !== 'color' && k !== 'underline' && (patch as Record<string, unknown>)[k] !== undefined);
+  const strokeW = patch.bold ? strokedBoldOf(box) : 0;
   for (const p of paras) {
     if (restyled) delete p.src;
     for (const k of PARA_KEYS) if (patch[k] !== undefined) (p as Record<string, unknown>)[k] = patch[k];
     for (const r of p.runs) {
       for (const k of RUN_KEYS) if (patch[k] !== undefined) (r as Record<string, unknown>)[k] = clone(patch[k]);
-      // a weight set from the panel is a face's weight, no longer the document's stroked bold
-      if (patch.bold !== undefined) delete r.strokeBold;
+      // a weight set from the panel follows the box's own bold: stroked when the box's bold text is stroked
+      if (patch.bold !== undefined) {
+        if (strokeW) r.strokeBold = strokeW; else delete r.strokeBold;
+      }
       // a weight or slant change on a shipped face picks the matching face
       if (patch.font === undefined && (patch.bold !== undefined || patch.italic !== undefined)) {
         r.font = r.font.source === 'shipped' ? substituteRef({ text: r.text, bold: r.bold, italic: r.italic, font: r.font })
@@ -487,6 +490,12 @@ function applyStyle(box: Box, para: number | null, patch: StylePatch): void {
       }
     }
   }
+}
+
+/** The line width of the box's stroked bold text (Run.strokeBold), 0 when it has none. */
+function strokedBoldOf(box: Box): number {
+  for (const p of box.paragraphs) for (const r of p.runs) if (r.bold && r.strokeBold) return r.strokeBold;
+  return 0;
 }
 
 function snapParas(box: Box): ParaSnap[] {

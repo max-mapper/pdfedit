@@ -6,7 +6,7 @@ import { prepareSubstitutes, type SubstitutionRow } from '../fonts/apply.ts';
 import { openPdfium, type Pdfium } from '../engine/pdfium.ts';
 import { detectBoxes } from '../layout/detect.ts';
 import { buildPageFrom, readPage } from '../model/build.ts';
-import { loadFonts, type FontRegistry } from '../model/fonts.ts';
+import { loadFonts, type BoldStyle, type FontRegistry } from '../model/fonts.ts';
 import { layoutBox } from '../model/layout.ts';
 import { Editor } from '../model/edit.ts';
 import type { Doc, Page } from '../model/types.ts';
@@ -21,6 +21,8 @@ export type ReplaceOptions = {
   /** Set edited text in the catalogue face matched to each document font (src/fonts/apply.ts), default true;
    *  false keeps the generic Noto faces. */
   substitute?: boolean;
+  /** How bold text is drawn (src/model/fonts.ts BoldStyle), default as the document draws it. */
+  bold?: BoldStyle;
   /** Pixels allowed to differ outside the edited regions at the check's 1.5× render, default 250. */
   maxPixelsOutside?: number;
 };
@@ -39,6 +41,7 @@ export type ReplaceResult = {
 export async function replaceText(original: Uint8Array, table: Record<string, string>, opts: ReplaceOptions = {}): Promise<ReplaceResult> {
   const P = opts.pdfium ?? await openPdfium();
   const fonts = opts.fonts ?? await loadFonts();
+  if (opts.bold) fonts.setBoldStyle(opts.bold);
   const t0 = performance.now();
   const pdf = P.open(original);
   const pageIdx = (opts.pages ?? [...Array(pdf.pageCount).keys()]).filter((i) => i >= 0 && i < pdf.pageCount);

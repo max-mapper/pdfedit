@@ -112,6 +112,9 @@ export type SuggestOptions = {
   available?: ReadonlySet<string> | ((file: string) => boolean);
   /** Only these catalog tiers (default: all). */
   tiers?: Tier[];
+  /** The weight to set, in place of the one the font's name and descriptor give: a bold run in a regular font at a
+   *  chosen bold weight (600 semibold). */
+  weight?: number;
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -612,7 +615,8 @@ function instanceOf(f: Family, weight: number, width: number, italic: boolean): 
  * the user). Families that do not cover the script the new text needs are left out.
  */
 export function suggestSubstitutes(info: SourceFontInfo, opts: SuggestOptions = {}): Suggestion[] {
-  const src = describeSource(info);
+  const src0 = describeSource(info);
+  const src = opts.weight ? { ...src0, weight: Math.min(1000, Math.max(1, Math.round(opts.weight))) } : src0;
   if (src.symbolic) return [];
   const script = info.script ?? 'latn';
   const alias = findAlias(parseFontName(info.name).key) ?? (info.familyName ? findAlias(parseFontName(info.familyName).key) : undefined);

@@ -1,5 +1,6 @@
 // Messages between the main thread (app/main.ts) and the PDFium worker (app/worker.ts).
 import type { Doc, Page } from '../src/model/types.ts';
+import type { BoldStyle } from '../src/model/fonts.ts';
 import type { ExportReport } from '../src/export/export.ts';
 import type { ViewBox } from '../src/engine/view.ts';
 
@@ -14,11 +15,11 @@ export type Req =
   /** Background export of one page (the page's current model) and a render of the result. */
   /** `exact`: only exact font matches may be written (src/fonts/apply.ts inexactFace); other edited boxes stay as
    *  they were and are reported skipped. */
-  | { kind: 'commit'; n: number; id: number; version: number; page: Page; scale: number; exact: boolean }
+  | { kind: 'commit'; n: number; id: number; version: number; page: Page; scale: number; exact: boolean; bold: BoldStyle }
   /** A newer edit on page `n`: queued commits of older versions are skipped. */
   | { kind: 'invalidate'; n: number; version: number }
   /** The final export of the whole document. */
-  | { kind: 'export'; id: number; doc: Doc; exact: boolean }
+  | { kind: 'export'; id: number; doc: Doc; exact: boolean; bold: BoldStyle }
   /** A worker op (app/ops/*.ts) by name, answered with 'op-result' and the same id. */
   | { kind: 'op'; id: number; op: string; args: unknown };
 

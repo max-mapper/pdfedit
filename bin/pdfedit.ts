@@ -4,6 +4,7 @@
 //   node bin/pdfedit.ts detect <in.pdf> [--pages 1,3]                       boxes per page, as numbers (no text)
 //   node bin/pdfedit.ts objects <in.pdf> [--pages 1,3] [--json]             the page objects in paint order (kind, id, bounds; no text)
 //   node bin/pdfedit.ts replace <in.pdf> <out.pdf> --table <pairs.json> [--pages 1,3] [--no-substitute] [--full]
+//        [--bold document|bold|semibold|face:<weight>|stroke|stroke:<width>: how bold text is drawn, default document]
 //        [--report <report.json>] [--verify-report: write a failed verification into the report instead of failing]
 //        exact paragraph replacements; pairs.json: [{ "from": "...", "to": "..." }] or { "<from>": "<to>" }
 // More commands load from bin/commands/<name>.ts when present (each exports run(argv) and starts with its usage lines).
@@ -12,6 +13,7 @@ import { openPdfium } from '../src/engine/pdfium.ts';
 import { detectBoxes } from '../src/layout/detect.ts';
 import { readPage } from '../src/model/build.ts';
 import { replaceText } from '../src/export/replace.ts';
+import { parseBoldStyle } from '../src/model/fonts.ts';
 import { listObjects, objectLine } from '../src/objects/list.ts';
 
 const COMMANDS = new URL('./commands/', import.meta.url);
@@ -50,8 +52,9 @@ if (cmd === 'detect' && a) {
 } else if (cmd === 'replace' && a && b) {
   const t = JSON.parse(readFileSync(flag('--table') ?? usage()!, 'utf8'));
   const table: Record<string, string> = Array.isArray(t) ? Object.fromEntries(t.map((x: { from: string; to: string }) => [x.from, x.to])) : t;
+  const bold = flag('--bold') === undefined ? undefined : parseBoldStyle(flag('--bold')!) ?? usage()!;
   const res = await replaceText(new Uint8Array(readFileSync(a)), table, {
-    pages: pagesOpt(), substitute: !has('--no-substitute'), incremental: !has('--full'), verify: has('--verify-report') ? 'report' : true,
+    pages: pagesOpt(), ...(bold ? { bold } : {}), substitute: !has('--no-substitute'), incremental: !has('--full'), verify: has('--verify-report') ? 'report' : true,
   });
   if (res.bytes) writeFileSync(b, res.bytes);
   const summary = { out: res.bytes ? b : null, ...res.stats, replaced: res.replaced.length, overflow: res.overflow.length,

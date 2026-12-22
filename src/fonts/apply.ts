@@ -4,7 +4,7 @@
 // weights go into the matcher; no text or font data leaves the machine. A face from a Google Fonts family is
 // downloaded by its URL (src/fonts/google.ts).
 import type { Doc, LaidBox } from '../model/types.ts';
-import { catalogFaceId, faceBold, hasCjk, parseCatalogFaceId, type FontRegistry } from '../model/fonts.ts';
+import { catalogFaceId, hasCjk, parseCatalogFaceId, type FontRegistry } from '../model/fonts.ts';
 import { suggestSubstitutes, type Suggestion } from './substitute.ts';
 
 export type SubstitutionRow = { font: string; script: 'latn' | 'jpan'; bold: boolean; family: string; face: string; match: Suggestion['match'] };
@@ -40,7 +40,7 @@ export async function prepareSubstitutes(doc: Doc, fonts: FontRegistry, opts: { 
     for (const p of b.paragraphs) for (const r of p.runs) {
       const name = r.font.source === 'document' ? r.font.name : r.font.from;
       if (!name || (!opts.all && !r.text.trim())) continue;
-      const combos: ['latn' | 'jpan', boolean][] = opts.all ? [['latn', false], ['latn', true], ['jpan', false], ['jpan', true]] : [[hasCjk(r.text) ? 'jpan' : 'latn', faceBold(r)]];
+      const combos: ['latn' | 'jpan', boolean][] = opts.all ? [['latn', false], ['latn', true], ['jpan', false], ['jpan', true]] : [[hasCjk(r.text) ? 'jpan' : 'latn', fonts.faceBold(r)]];
       for (const [script, bold] of combos) {
         const key = `${name}\u0000${script}\u0000${bold}`;
         if (!needs.has(key) && !fonts.substituteFor(name, script, bold)) needs.set(key, { font: name, script, bold, italic: r.italic, serif: r.font.serif, program: page.fonts?.[name] });
@@ -60,7 +60,7 @@ export async function prepareSubstitutes(doc: Doc, fonts: FontRegistry, opts: { 
       name: n.font, script: n.script, weight: n.bold ? 700 : 400,
       flags: (n.serif ? 2 : 0) | (n.italic ? 64 : 0) | (n.bold ? 1 << 18 : 0),
       ...(n.program ? { upem: n.program.upem, revision: n.program.revision } : {}),
-    }, { limit: opts.limit ?? 5 });
+    }, { limit: opts.limit ?? 5, ...(n.bold && fonts.boldStyle.kind === 'face' ? { weight: fonts.boldStyle.weight } : {}) });
     // the best suggestion whose file the registry can load (fonts/ in Node, the app's own files in a browser)
     const ok = await fonts.ensure(sugg.map((s) => s.file));
     const best = sugg.find((s) => ok.has(s.file));

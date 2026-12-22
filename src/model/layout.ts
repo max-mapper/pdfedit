@@ -40,7 +40,7 @@ import { baseFace } from '../text/face.ts';
 import { layoutParagraphs, layoutSourceLines } from '../text/layout.ts';
 import type { Layout, Line as TextLine, RunIn, SourceLayout, SourceParaIn } from '../text/layout.ts';
 import type { FontRegistry } from './fonts.ts';
-import type { Box, FontRef, LaidBox, Paragraph, Rect, RGB } from './types.ts';
+import type { Box, FontRef, LaidBox, Paragraph, Rect, RGB, Run } from './types.ts';
 import type { ParaIn } from '../text/layout.ts';
 import { dominantRun } from './style.ts';
 
@@ -108,11 +108,7 @@ function firstDepth(box: Box, laid: number): number {
 /** One paragraph in the flowing layout (src/text layoutParagraphs with the editor's typography), or null when it has
  *  no runs. `left`: the paragraph's left indent, added to its glyphs' x. */
 function layoutFlowPara(p: Paragraph, W: number, smallest: number, fonts: FontRegistry, fontOf: Map<Face, FontRef>): { L: Layout; left: number } | null {
-  const runs: RunIn[] = p.runs.map((r) => {
-    const { face, font, exact } = fonts.resolve(r);
-    fontOf.set(face, font);
-    return { text: r.text, face, size: r.size, charSpacing: r.charSpacing, color: r.color, ...(r.strokeBold ? { stroke: r.strokeBold * r.size } : {}), ...(exact ? EXACT_RUN : {}) };
-  });
+  const runs: RunIn[] = p.runs.map((r) => runIn(r, fonts, fontOf));
   if (!runs.length) return null;
   const left = Math.max(0, Math.min(p.leftIndent ?? 0, W / 2));
   const heading = isHeading(p, smallest);
@@ -206,11 +202,7 @@ function layoutKeep(box: Box, fonts: FontRegistry): LaidBox | null {
     const spaceBefore = pi > 0 ? p.spaceBefore : 0;
     let R: SourceLayout | null = null;
     if (keepable(p) && !p.src!.vertical) {
-      const runs: RunIn[] = p.runs.map((r) => {
-        const { face, font, exact } = fonts.resolve(r);
-        fontOf.set(face, font);
-        return { text: r.text, face, size: r.size, charSpacing: r.charSpacing, color: r.color, ...(r.strokeBold ? { stroke: r.strokeBold * r.size } : {}), ...(exact ? EXACT_RUN : {}) };
-      });
+      const runs: RunIn[] = p.runs.map((r) => runIn(r, fonts, fontOf));
       const para: ParaIn = { runs, align: p.align, leading: p.leading, indent: p.indent };
       const marker = markerOf(p, fonts, fontOf);
       if (marker) para.marker = marker;
@@ -329,11 +321,7 @@ function layoutVertical(box: Box, fonts: FontRegistry): LaidBox {
   let overflow = false;
   box.paragraphs.forEach((p, pi) => {
     if (pi > 0) x += p.spaceBefore;
-    const runs: RunIn[] = p.runs.map((r) => {
-      const { face, font, exact } = fonts.resolve(r);
-      fontOf.set(face, font);
-      return { text: r.text, face, size: r.size, charSpacing: r.charSpacing, color: r.color, ...(r.strokeBold ? { stroke: r.strokeBold * r.size } : {}), ...(exact ? EXACT_RUN : {}) };
-    });
+    const runs: RunIn[] = p.runs.map((r) => runIn(r, fonts, fontOf));
     if (!runs.length) return;
     // width 0: glyph x and column axes come out relative to the right edge
     const L = layoutParagraphs([{ runs, align: p.align, leading: p.leading }], { width: 0, height: H }, { vertical: true });
@@ -416,11 +404,7 @@ function layoutKeepVertical(box: Box, fonts: FontRegistry): LaidBox | null {
   });
   box.paragraphs.forEach((p, pi) => {
     const spaceBefore = pi > 0 ? p.spaceBefore : 0;
-    const runs: RunIn[] = p.runs.map((r) => {
-      const { face, font, exact } = fonts.resolve(r);
-      fontOf.set(face, font);
-      return { text: r.text, face, size: r.size, charSpacing: r.charSpacing, color: r.color, ...(r.strokeBold ? { stroke: r.strokeBold * r.size } : {}), ...(exact ? EXACT_RUN : {}) };
-    });
+    const runs: RunIn[] = p.runs.map((r) => runIn(r, fonts, fontOf));
     if (!runs.length) return;
     const R = keepable(p) && p.src!.vertical ? layoutSourceLines({ runs, align: p.align, leading: p.leading }, sourceParaIn(box, p), { vertical: true }) : null;
     if (R) {
@@ -490,6 +474,15 @@ export const VERTICAL_SUFFIX = '#vertical';
  *  has for it: a PDF subset keeps one glyph per character, so contextual alternates (calt: Inter's raised colon
  *  between figures) would set new text unlike the document's. */
 const EXACT_RUN: { features: string[] } = { features: ['-calt'] };
+
+/** A model run as layout input, in the face the registry resolves for it (noted in fontOf), stroked as the bold
+ *  style asks. */
+function runIn(r: Run, fonts: FontRegistry, fontOf: Map<Face, FontRef>): RunIn {
+  const { face, font, exact } = fonts.resolve(r);
+  fontOf.set(face, font);
+  const stroke = fonts.boldStroke(r);
+  return { text: r.text, face, size: r.size, charSpacing: r.charSpacing, color: r.color, ...(stroke ? { stroke: stroke * r.size } : {}), ...(exact ? EXACT_RUN : {}) };
+}
 
 /** Laid-out boxes keyed by page and box id, invalidated by the editor on every edit of a box. A box object that
  *  was replaced (undo of a split or merge) is laid out afresh. */

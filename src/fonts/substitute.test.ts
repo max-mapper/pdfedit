@@ -410,3 +410,10 @@ test('an embedded program from an earlier release of a Google Fonts family gets 
   assert.equal(top({ name: 'ABCDEF+Inter-Regular', upem: 2048, revision: 4.001 }).family, 'google:inter');
   assert.equal(top({ name: 'ABCDEF+Inter-Regular' }).family, 'google:inter');
 });
+
+test('a weight asked for sets that instance, over the weight the font name gives (semibold in a regular font)', () => {
+  const s = suggestSubstitutes({ name: 'ABCDEF+Inter-Regular', flags: 1 << 18 }, { limit: 1, weight: 600 })[0];
+  assert.equal(s.family, 'google:inter');
+  assert.equal(s.match, 'exact');
+  assert.equal(s.variations?.wght, 600);
+});

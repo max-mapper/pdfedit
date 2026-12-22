@@ -88,6 +88,7 @@ async function commit(m: Extract<Req, { kind: 'commit' }>): Promise<void> {
   const [pdfium, F] = await Promise.all([P, fonts()]);
   const one: Doc = { pages: [] };
   one.pages[m.n] = m.page;
+  F.setBoldStyle(m.bold);
   await prepareSubstitutes(one, F, { pages: [m.n], all: true });   // the same faces the main thread drew with
   const cache = new LayoutCache(F);
   const kept = m.exact ? keepInexact(one, cache, F) : new Map<number, { box: string; reason: string }[]>();
@@ -133,6 +134,7 @@ async function commit(m: Extract<Req, { kind: 'commit' }>): Promise<void> {
 async function exportAll(m: Extract<Req, { kind: 'export' }>): Promise<void> {
   if (!original) { post({ kind: 'exported', id: m.id, bytes: null, report: null, error: 'no document is open' }); return; }
   const [pdfium, F] = await Promise.all([P, fonts()]);
+  F.setBoldStyle(m.bold);
   await prepareSubstitutes(m.doc, F, { all: true });
   const cache = new LayoutCache(F);
   const kept = m.exact ? keepInexact(m.doc, cache, F) : new Map<number, { box: string; reason: string }[]>();
