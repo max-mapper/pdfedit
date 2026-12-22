@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>pdfedit</title>
 <link rel="icon" href="data:,">
-  <script type="module" crossorigin src="./assets/index-Bm6jMdBV.js"></script>
+  <script type="module" crossorigin src="./assets/index-DvjSQ0fE.js"></script>
   <link rel="stylesheet" crossorigin href="./assets/index-kFoWOgX8.css">
 </head>
 <body>
@@ -15,6 +15,9 @@
     <input type="file" id="file" accept="application/pdf,.pdf" hidden>
     <span id="docname" class="docname"></span>
     <label class="check" title="Off: only text in a font whose own family is here (such as Inter) can be edited; boxes in other fonts stay as they are. On: text in any font is set in the closest open font."><input type="checkbox" id="substitute"> Substitute fonts</label>
+    <select id="bold-style" aria-label="Bold text" title="How bold text you edit is drawn. As drawn: the way the document draws it (a bold face, or the regular face with an outline). Bold or Semibold: the font's bold or semibold face. Outline: the regular face with an outline.">
+      <option value="document">Bold: as drawn</option><option value="bold">Bold: bold face</option><option value="semibold">Bold: semibold face</option><option value="stroke">Bold: outline</option>
+    </select>
   </div>
   <div class="grp more-item" data-cap="Edit" role="group" aria-label="Edit">
     <button id="undo" disabled title="Undo (Ctrl+Z)">Undo</button>
@@ -151,6 +154,7 @@
         <li><b>Split</b> cuts the box at the caret. Shift-click a second box, then <b>Merge</b> joins it into the first.</li>
         <li><kbd>Delete</kbd> on a selected box (not editing) clears its text.</li>
         <li>Text is set in the document font's own family (such as Inter). A box in a font with no exact match stays as it is and cannot be edited, unless <b>Substitute fonts</b> is ticked: then it is set in the closest open font.</li>
+        <li>The <b>Bold</b> menu sets how bold text you edit is drawn. <b>As drawn</b> keeps the document's way: a bold face, or the regular face with an outline. <b>Bold face</b> and <b>semibold face</b> use the font's face of that weight; <b>outline</b> draws the regular face with an outline.</li>
       </ul>
     </section>
     <section data-needs="select">
