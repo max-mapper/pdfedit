@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>pdfedit</title>
 <link rel="icon" href="data:,">
-  <script type="module" crossorigin src="./assets/index-D-1I0nRn.js"></script>
+  <script type="module" crossorigin src="./assets/index-B11oeiFl.js"></script>
   <link rel="stylesheet" crossorigin href="./assets/index-kFoWOgX8.css">
 </head>
 <body>
@@ -14,6 +14,7 @@
     <button id="open" class="primary" title="Open a PDF (or drop one on the window)">Open PDF…</button>
     <input type="file" id="file" accept="application/pdf,.pdf" hidden>
     <span id="docname" class="docname"></span>
+    <label class="check" title="Off: only text in a font whose own family is here (such as Inter) can be edited; boxes in other fonts stay as they are. On: text in any font is set in the closest open font."><input type="checkbox" id="substitute"> Substitute fonts</label>
   </div>
   <div class="grp more-item" data-cap="Edit" role="group" aria-label="Edit">
     <button id="undo" disabled title="Undo (Ctrl+Z)">Undo</button>
@@ -149,6 +150,7 @@
         <li>The <b>Text</b> panel sets the font, size, bold, colour, alignment, leading and spacing, for the box or one paragraph.</li>
         <li><b>Split</b> cuts the box at the caret. Shift-click a second box, then <b>Merge</b> joins it into the first.</li>
         <li><kbd>Delete</kbd> on a selected box (not editing) clears its text.</li>
+        <li>Text is set in the document font's own family (such as Inter). A box in a font with no exact match stays as it is and cannot be edited, unless <b>Substitute fonts</b> is ticked: then it is set in the closest open font.</li>
       </ul>
     </section>
     <section data-needs="select">
