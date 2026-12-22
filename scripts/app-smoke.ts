@@ -1,7 +1,8 @@
 // The standalone editor (app/), headless: builds a synthetic two-page PDF (Helvetica paragraphs, a Japanese line and
 // two vertical Japanese columns set with src/text), serves dist-app (build it first:
 //   npx vite build app --config app/vite.config.ts --outDir ../dist-app --emptyOutDir),
-// opens it in headless Chromium, drops the file on the window, zooms, double-clicks a glyph of an unedited box and checks
+// opens it in headless Chromium, drops the file on the window, checks that its Helvetica boxes are locked until
+// "Substitute fonts" is ticked (Helvetica has no exact open match) and ticks it, zooms, double-clicks a glyph of an unedited box and checks
 // the caret lands at that glyph (the box is drawn by pdfedit on focus, its outline unchanged), types there, makes a new
 // paragraph with Enter and a line break with Shift+Enter and checks both survive the commit, undo and redo,
 // double-clicks a box and types, leaves the box
@@ -124,6 +125,15 @@ try {
   summary.pages = await app((a) => a.doc.pages.map((p: A, n: number) => ({ n, boxes: p.boxes.length, vertical: p.boxes.filter((b: A) => b.vertical).length,
     locked: p.boxes.filter((b: A) => b.locked).length })));
   checks.opened = pages === 2;
+
+  // 1b. fonts: without substitution a box in a font with no exact match is locked; ticking the box unlocks it
+  const fontLocked = (a: A) => a.doc.pages[0].boxes.filter((b: A) => /^no exact match for its font/.test(b.locked ?? '')).length;
+  await waitApp((a, f) => (0, eval)(f)(a) > 0, fontLocked.toString(), 60000);
+  const lockedBefore = await app((a, f) => (0, eval)(f)(a), fontLocked.toString());
+  await page.check('#substitute');
+  const lockedAfter = await app((a, f) => (0, eval)(f)(a), fontLocked.toString());
+  summary.fontLocks = { before: lockedBefore, after: lockedAfter };
+  checks.exactOnlyLocks = lockedBefore > 0 && lockedAfter === 0;
 
   // 2. zoom: a button, then Ctrl + wheel; the visible page re-renders at the new scale
   const z0 = await app((a) => a.zoom);

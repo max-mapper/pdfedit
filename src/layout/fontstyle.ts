@@ -19,7 +19,22 @@ export function isBoldFontName(name: string): boolean {
   return /(?:^|[a-z])(?:W(?:[6-9]|1[0-2])|DB|EB|UB)$/.test(n);
 }
 
-/** True when a character is set bold: PDFium's weight (≥ 600), the font name, or the descriptor's ForceBold flag. */
-export function isBoldChar(c: { fontName: string; weight: number; fontFlags: number }): boolean {
-  return c.weight >= 600 || isBoldFontName(c.fontName) || (c.fontFlags >= 0 && (c.fontFlags & (1 << 18)) !== 0);
+type StyleChar = {
+  fontName: string; weight: number; fontFlags: number;
+  renderMode?: number; fill?: readonly number[] | null; stroke?: readonly number[] | null;
+};
+
+/** True when a character is set bold: PDFium's weight (600–1000), the font name, the descriptor's ForceBold flag, or a
+ *  regular face made bold by stroking the glyphs in their fill colour (isStrokedBold). PDFium's weight comes from the
+ *  descriptor's StemV (CPDF_Font::GetFontWeight); a StemV that is not in thousandths of an em gives a weight above
+ *  1000 (StemV 431.8 → 1864 for a regular face), which says nothing. */
+export function isBoldChar(c: StyleChar): boolean {
+  return (c.weight >= 600 && c.weight <= 1000) || isBoldFontName(c.fontName) || (c.fontFlags >= 0 && (c.fontFlags & (1 << 18)) !== 0) ||
+    isStrokedBold(c);
+}
+
+/** Text filled and then stroked in the same colour (render mode 2): a regular face drawn bold. */
+export function isStrokedBold(c: Pick<StyleChar, 'renderMode' | 'fill' | 'stroke'>): boolean {
+  if (c.renderMode !== 2 || !c.fill || !c.stroke) return false;
+  return [0, 1, 2].every((i) => Math.abs(c.fill![i] - c.stroke![i]) <= 8);
 }

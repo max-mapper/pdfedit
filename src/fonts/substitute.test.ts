@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { CATALOG, FAMILIES, catalogFiles, sourceUrl, type Tier } from './catalog.ts';
 import {
-  ALIASES, decodeFontName, describeSource, familyKeys, nearestWeight, panoseFromStyle, parseFontName, readSfntInfo, suggestSubstitutes,
+  ALIASES, decodeFontName, describeSource, familyKeys, nearestWeight, opticalSize, panoseFromStyle, parseFontName, readSfntInfo, suggestSubstitutes,
   weightFromStemV, type SourceFontInfo,
 } from './substitute.ts';
 import { googleFamilyOfFile, googleFileUrl } from './google.ts';
@@ -229,6 +229,26 @@ test('a Google Fonts family is an exact match for its own name: Inter, Roboto Co
   // only for its own name, and never in a tier list without 'google'
   assert.ok(!suggestSubstitutes({ name: 'ABCDEF+Quuxface' }).some((s) => s.family.startsWith('google:')));
   assert.notEqual(top({ name: 'Inter-Regular' }, { tiers: ['core'] }).family, 'google:inter');
+});
+
+test('a static cut named for an optical size is its family at that size: Inter18pt, Inter_24pt, InterDisplay', () => {
+  for (const [name, weight, opsz] of [['ABCDEF+Inter18pt-Regular', 400, 18], ['ABCDEF+Inter18pt-Bold', 700, 18], ['Inter_24pt-SemiBold', 600, 24],
+    ['Inter 28pt Bold', 700, 28], ['InterDisplay-Bold', 700, 1000]] as const) {
+    const s = top({ name });
+    assert.equal(s.family, 'google:inter', name);
+    assert.equal(s.match, 'exact', name);
+    assert.equal(s.weight, weight, name);
+    assert.deepEqual(s.variations, { opsz, wght: weight }, name);
+  }
+  assert.deepEqual(familyKeys('Inter18pt-Bold'), ['inter18pt', 'inter']);
+  assert.deepEqual(opticalSize('Inter_24pt-Bold'), { family: 'inter', size: 24 });
+  assert.equal(opticalSize('Inter-Bold'), null);
+  // a family whose own name ends in Display stays itself, with no opsz
+  const pf = top({ name: 'PlayfairDisplay-Bold' });
+  assert.equal(pf.family, 'google:playfairdisplay');
+  assert.equal(pf.variations?.opsz, undefined);
+  // the plain names have no opsz: the file's default
+  assert.deepEqual(top({ name: 'Inter-Bold' }).variations, { wght: 700 });
 });
 
 test('a catalogue family is exact for its own name, and is used before the Google Fonts copy', () => {

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { buildPage, bulletListOps } from './testkit.ts';
 import type { DrawOp } from './testkit.ts';
 import { detectBoxes } from './detect.ts';
-import { isBoldFontName } from './fontstyle.ts';
+import { isBoldChar, isBoldFontName } from './fontstyle.ts';
 
 test('a bulleted list of bold titles and regular descriptions: 3 bullet paragraphs + 3 descriptions', async () => {
   const r = detectBoxes(await buildPage(bulletListOps()));
@@ -51,6 +51,15 @@ test('bold font names: W6–W9, Bold, Heavy, Black, DB, B; Medium and DemiLight 
   for (const n of ['KozGoPr6N-Medium', 'A-OTF-GothicBBBPro-Medium', 'HiraginoSans-W3', 'HiraMinPro-W3-90ms-RKSJ-H', 'NotoSansCJKjp-DemiLight',
     'MS-PGothic', 'Meiryo', 'YuGothic-Regular', 'FOT-RodinPro-M', 'Helvetica', 'TimesNewRomanPSMT', ''])
     assert.equal(isBoldFontName(n), false, n);
+});
+
+test('bold characters: a weight above 1000 (a StemV not in thousandths of an em) is not bold; fill + stroke in one colour is', () => {
+  const c = { fontName: 'ABCDEF+Inter-Regular', weight: 1864, fontFlags: 4, fill: [14, 15, 12, 255], stroke: [14, 15, 12, 255] };
+  assert.equal(isBoldChar({ ...c, renderMode: 0 }), false, 'filled only');
+  assert.equal(isBoldChar({ ...c, renderMode: 2 }), true, 'filled and stroked in the fill colour');
+  assert.equal(isBoldChar({ ...c, renderMode: 2, fill: [255, 255, 255, 255] }), false, 'outlined: a white fill and a dark stroke');
+  assert.equal(isBoldChar({ ...c, weight: 700, renderMode: 0 }), true, 'a weight in range');
+  assert.equal(isBoldChar({ ...c, fontName: 'Inter-Bold', renderMode: 0 }), true, 'a bold name');
 });
 
 test('a bulleted Japanese title line that ends short starts its own paragraph; a full first line wraps on', async () => {

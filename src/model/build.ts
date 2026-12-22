@@ -9,8 +9,8 @@ import type { Box, Doc, FontRef, Page, Paragraph, RGB, Run, SourceLines, SourceS
 export { dominantRun, styleKeyOf } from './style.ts';
 import { dominantRun } from './style.ts';
 
-// Bold: src/layout/fontstyle.ts (PDFium weight ≥ 600, a bold font name such as W6–W9, DB, B, Bold, Heavy, Black,
-// or the ForceBold flag), shared with detection.
+// Bold: src/layout/fontstyle.ts (PDFium weight 600–1000, a bold font name such as W6–W9, DB, B, Bold, Heavy, Black,
+// the ForceBold flag, or glyphs stroked in their fill colour), shared with detection.
 const ITALIC_NAME = /italic|oblique/i;
 const SERIF_NAME = /serif|mincho|minchō|ming|song|times|georgia|garamond|century|明朝/i;
 const SANS_NAME = /sans|gothic|goth|helvetica|arial|meiryo|ゴシック/i;
@@ -434,11 +434,11 @@ function styleOf(c: Char, cache: Map<string, Style>): Style {
   const useStroke = !!c.stroke && (c.renderMode === 1 || (c.renderMode === 2 && lum(c.fill) > 0.85 && lum(c.stroke) < lum(c.fill) - 0.25));
   const k = useStroke ? c.stroke! : c.fill;
   const color: RGB = [round(k[0] / 255, 4), round(k[1] / 255, 4), round(k[2] / 255, 4)];
-  const key = `${c.fontName}|${size}|${color.join(',')}|${c.weight}|${c.fontFlags}`;
+  const bold = isBoldChar(c);
+  const key = `${c.fontName}|${size}|${color.join(',')}|${c.weight}|${c.fontFlags}|${bold}`;
   let st = cache.get(key);
   if (st) return st;
   const name = c.fontName;
-  const bold = isBoldChar(c);
   const italic = ITALIC_NAME.test(name) || (c.fontFlags >= 0 && (c.fontFlags & FLAG_ITALIC) !== 0);
   const serif = SERIF_NAME.test(name) || (!SANS_NAME.test(name) && c.fontFlags >= 0 && (c.fontFlags & FLAG_SERIF) !== 0);
   st = { font: { source: 'document', name, bold, italic, serif }, size, color, bold, italic, key };

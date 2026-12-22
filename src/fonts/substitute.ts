@@ -9,7 +9,8 @@
 //   2. a curated alias table names the families for well-known fonts (Arial → Arimo, metric-compatible; Kozuka Gothic
 //      → Noto Sans JP; MS Gothic → IPAGothic for Japanese text, metric-compatible; Myriad → Source Sans 3; …);
 //   3. a name that is a family's own name (Noto Sans, or a Google Fonts family such as Inter, src/fonts/google.ts) is
-//      an exact match: that family comes first;
+//      an exact match: that family comes first. A static cut named for an optical size (Inter18pt-Bold, InterDisplay-
+//      Bold) is its family at that size, set with the variable file's opsz axis;
 //   4. every family that covers the script the new text needs is scored on classification, alias rank, weight,
 //      width (nominal, or measured from glyph widths), slant, pitch and x-height, and the best few are returned with
 //      the instance to load (file and variation coordinates).
@@ -85,7 +86,7 @@ export type Suggestion = {
   name: string;
   /** The font file to load (fonts/<file>). */
   file: string;
-  /** Axis coordinates for a variable file (wght, and wdth when narrowed). */
+  /** Axis coordinates for a variable file (wght, wdth when narrowed, opsz for an optical-size cut). */
   variations?: Record<string, number>;
   weight: number;
   width: number;
@@ -240,9 +241,19 @@ export function parseFontName(input: string | Uint8Array): ParsedName {
 
 /** Family keys (familyKey) a font name may be the exact family of: the PostScript family before the first hyphen
  *  (Inter-Regular → inter, RobotoCondensed-Bold → robotocondensed) and the name without its trailing weight and
- *  slant words (Open Sans Bold → opensans), each also without a trailing Variable / VF. Keys under 3 characters are
- *  left out (MS-Gothic gives msgothic, not ms). */
+ *  slant words (Open Sans Bold → opensans), each also without a trailing Variable / VF, then each without a trailing
+ *  optical size (Inter18pt → inter, InterDisplay → inter; see opticalSize). Keys under 3 characters are left out
+ *  (MS-Gothic gives msgothic, not ms). */
 export function familyKeys(input: string | Uint8Array): string[] {
+  const keys = nameKeys(input);
+  for (const k of [...keys]) {
+    const o = opticalOf(k);
+    if (o && !keys.includes(o.family)) keys.push(o.family);
+  }
+  return keys;
+}
+
+function nameKeys(input: string | Uint8Array): string[] {
   const { base } = parseFontName(input);
   const keys: string[] = [];
   const add = (s: string) => {
@@ -255,6 +266,34 @@ export function familyKeys(input: string | Uint8Array): string[] {
   while (t.length > 1 && style(t[t.length - 1])) t.pop();
   add(t.join(''));
   return keys;
+}
+
+/** An optical size at the end of a family key: '<family><n>pt' (Google Fonts' static cuts of a family with an opsz
+ *  axis: Inter 18pt, Inter 24pt, Inter 28pt) or '<family>display' (Inter Display: the axis's largest size). */
+function opticalOf(key: string): { family: string; size: number | 'display' } | null {
+  const pt = /^(.{3,}?)(\d+(?:\.\d+)?)pt$/.exec(key);
+  if (pt) return { family: pt[1], size: Number(pt[2]) };
+  const d = /^(.{3,})display$/.exec(key);
+  return d ? { family: d[1], size: 'display' } : null;
+}
+
+/** The optical size a font name states after its family name, with that family's key: Inter18pt-Bold → { inter, 18 },
+ *  InterDisplay-Bold → { inter, 'display' }. Null when the name states none. */
+export function opticalSize(input: string | Uint8Array): { family: string; size: number | 'display' } | null {
+  for (const k of nameKeys(input)) {
+    const o = opticalOf(k);
+    if (o) return o;
+  }
+  return null;
+}
+
+/** The opsz value for 'display': above any axis's range, so loading the face clamps it to the axis's largest size. */
+const DISPLAY_OPSZ = 1000;
+
+/** Whether a file is variable on an opsz axis: its upstream name lists the axes (Inter[opsz,wght].ttf). */
+function hasOpszAxis(spec: FontFileSpec): boolean {
+  const name = spec.src.kind === 'google' ? spec.src.path : decodeURIComponent(spec.src.url);
+  return /\[[^\]]*\bopsz\b[^\]]*\]/.test(name);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -590,6 +629,8 @@ export function suggestSubstitutes(info: SourceFontInfo, opts: SuggestOptions = 
   // (not for a catalogue family handed to its proportional sibling: the download would undo that choice)
   const swapped = (f: Family) => f.pitch === 'fixed' && !!f.proportional && !wantFixed;
   const google = keys.map(googleFamily).find((f) => f !== undefined && !CATALOG.some((c) => swapped(c) && familyKey(c.name) === familyKey(f.name)));
+  // an optical-size cut (Inter18pt-Bold): its family at that size
+  const optical = opticalSize(info.name) ?? (info.familyName ? opticalSize(info.familyName) : null);
 
   const scored: (Suggestion & { cost: number })[] = [];
   for (const f of google ? [...CATALOG, google] : CATALOG) {
@@ -633,6 +674,11 @@ export function suggestSubstitutes(info: SourceFontInfo, opts: SuggestOptions = 
       reasons.push(`widths ${Math.round(r * 100)}% of the original`);
     } else if (!metric) {
       cost += (Math.abs(inst.width - src.width) / 12.5) * 0.3;
+    }
+
+    if (exact && optical && familyKey(f.name) === optical.family && hasOpszAxis(inst.file)) {
+      inst = { ...inst, variations: { ...inst.variations, opsz: optical.size === 'display' ? DISPLAY_OPSZ : optical.size } };
+      reasons.push(optical.size === 'display' ? 'display optical size' : `optical size ${optical.size}`);
     }
 
     cost += (Math.abs(inst.weight - src.weight) / 100) * 0.35;

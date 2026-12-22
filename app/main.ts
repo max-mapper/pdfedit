@@ -29,6 +29,7 @@
 // selection follow it, and the edit box's handles act on the edges they sit on as shown.
 import { faceGroups, catalogLabel } from './fontpicker.ts';
 import { prepareSubstitutes } from '../src/fonts/apply.ts';
+import { parseFontName } from '../src/fonts/substitute.ts';
 import { loadAppFonts, oflUrl } from './assets.ts';
 import { availableTools, type BoxNote, type ToolHooks, type ToolHost } from './toolhost.ts';
 import { loadConnector, type Connector, type ConnectorHost } from './connector.ts';
@@ -89,7 +90,7 @@ const ui = {
   bx: $<HTMLInputElement>('bx'), by: $<HTMLInputElement>('by'), bw: $<HTMLInputElement>('bw'), bh: $<HTMLInputElement>('bh'),
   pin: $<HTMLInputElement>('pin'), split: $<HTMLButtonElement>('split'), merge: $<HTMLButtonElement>('merge'), boxinfo: $<HTMLParagraphElement>('boxinfo'),
   editText: $<HTMLButtonElement>('edit-text'), tbSplit: $<HTMLButtonElement>('tb-split'), tbMerge: $<HTMLButtonElement>('tb-merge'), tbFont: $<HTMLButtonElement>('tb-font'),
-  sample: $<HTMLButtonElement>('sample'), bar: $<HTMLElement>('bar'), more: $<HTMLButtonElement>('more'), panelToggle: $<HTMLButtonElement>('panel-toggle'),
+  substitute: $<HTMLInputElement>('substitute'), sample: $<HTMLButtonElement>('sample'), bar: $<HTMLElement>('bar'), more: $<HTMLButtonElement>('more'), panelToggle: $<HTMLButtonElement>('panel-toggle'),
   help: $<HTMLDialogElement>('help'), helpBtn: $<HTMLButtonElement>('help-btn'), helpClose: $<HTMLButtonElement>('help-close'),
   exportBody: $<HTMLDivElement>('export-body'),
   pageno: $<HTMLInputElement>('pageno'), pagecount: $<HTMLSpanElement>('pagecount'), stZoom: $<HTMLSpanElement>('st-zoom'),
@@ -318,6 +319,8 @@ worker.onmessage = async (e: MessageEvent<Res>) => {
   if (m.kind === 'opened') {
     fonts = await fontsReady;
     doc = { pages: new Array<Page>(m.sizes.length) };
+    fontPages.clear();
+    fontLockNoted = false;
     editor = new Editor(doc, fonts);
     history = new History(editor);
     editor.onChange(onChange);
@@ -341,12 +344,7 @@ worker.onmessage = async (e: MessageEvent<Res>) => {
     if (!v || !doc) return;
     if (m.page && !doc.pages[m.n]) {
       doc.pages[m.n] = m.page;
-      // the matched substitute for each of the page's fonts (src/fonts/apply.ts) loads meanwhile: the boxes are usable
-      // at once, and are laid out again in the matched faces when those arrive (a download can take a while)
-      if (fonts) {
-        const d = doc, n = m.n;
-        prepareSubstitutes(d, fonts, { pages: [n], all: true }).then((rows) => { if (rows.length && doc === d) fontsArrived(views[n]); }, () => {});
-      }
+      pageFonts(m.n);
       v.detectMs = m.detectMs;
       v.chars = m.chars;
       buildFrames(v);
@@ -400,6 +398,7 @@ function setPage(n: number, page: Page, st: { detectMs: number; chars: number })
   const v = views[n];
   if (!v || !doc || doc.pages[n]) return;
   doc.pages[n] = page;
+  pageFonts(n);
   v.detectMs = st.detectMs;
   v.chars = st.chars;
   buildFrames(v);
@@ -542,6 +541,77 @@ function paint(v: PageView) {
   if (page && editor) v.overlay.drawAll(page, laidFn(v.n));
   else v.over.getContext('2d')!.clearRect(0, 0, v.over.width, v.over.height);
 }
+
+// ── font substitution ─────────────────────────────────────────────────────────────────────────────────────────
+// Without "Substitute fonts" (the default) new text is set only in a document font's own family (an exact match:
+// Inter for Inter-Bold, src/fonts/substitute.ts). A box with a run in any other font is locked, so its pixels stay as
+// they are; while a page's fonts load its boxes are locked too. With it, every font gets the matcher's best face.
+
+/** Pages whose matched faces have been prepared (src/fonts/apply.ts). */
+const fontPages = new Set<number>();
+let fontLockNoted = false;
+const FONTS_LOADING = 'its fonts are loading';
+const NO_EXACT = 'no exact match for its font';
+const isFontLock = (why: string | null) => !!why && (why === FONTS_LOADING || why.startsWith(NO_EXACT));
+
+/** Why a box may not be edited without substitution: a run whose document font has no exact match (null: none). */
+function fontLock(n: number, b: Box): string | null {
+  if (ui.substitute.checked || !fonts) return null;
+  if (!fontPages.has(n)) return FONTS_LOADING;
+  for (const p of b.paragraphs) for (const r of p.runs) {
+    const name = r.font.source === 'document' ? r.font.name : r.font.from;
+    if (!name) continue;                                              // a face the user picked
+    if (fonts.substituteFor(name, hasCjk(r.text) ? 'jpan' : 'latn', r.bold)?.match !== 'exact') return `${NO_EXACT} (${parseFontName(name).base})`;
+  }
+  return null;
+}
+
+/** Sets or clears the font locks of a page's boxes; returns how many boxes are locked for their fonts. */
+function applyFontLocks(n: number): number {
+  const page = pageOf(n);
+  if (!page) return 0;
+  let k = 0;
+  for (const b of page.boxes) {
+    if (isFontLock(b.locked)) b.locked = null;
+    if (b.locked) continue;
+    b.locked = fontLock(n, b);
+    if (b.locked) k++;
+  }
+  return k;
+}
+
+/** A page's model arrived: its boxes are locked as the setting asks, and the matched substitute for each of its fonts
+ *  loads meanwhile. With substitution the boxes are usable at once and are laid out again in the matched faces when
+ *  those arrive (a download can take a while); without it they unlock when their exact faces are here. */
+function pageFonts(n: number) {
+  applyFontLocks(n);
+  if (!fonts) return;
+  const d = doc;
+  const done = (rows: unknown[]) => {
+    if (doc !== d) return;
+    fontPages.add(n);
+    const locked = applyFontLocks(n);
+    if (rows.length) fontsArrived(views[n]);
+    else if (views[n]) updateFrames(views[n]);
+    if (locked && !fontLockNoted) {
+      fontLockNoted = true;
+      msg(`Some boxes use a font with no exact match, so they stay as they are. Tick "Substitute fonts" to edit them in the closest open font.`);
+    }
+  };
+  prepareSubstitutes(d!, fonts, { pages: [n], all: true }).then(done, () => done([]));
+}
+
+ui.substitute.addEventListener('change', () => {
+  if (!doc) return;
+  const sb = sel ? findBox(sel.page, sel.id) : undefined;
+  if (sel && sb && isFontLock(fontLock(sel.page, sb))) deselect();
+  for (const v of views) {
+    if (!pageOf(v.n)) continue;
+    applyFontLocks(v.n);
+    updateFrames(v);
+  }
+  msg(ui.substitute.checked ? 'Fonts with no exact match are set in the closest open font.' : 'Only boxes whose fonts have an exact match can be edited.');
+});
 
 /** A page's matched faces finished loading after its boxes were shown: its boxes are laid out again in them, and a
  *  page with edits is committed again so the export uses them too. */
@@ -890,6 +960,7 @@ function onChange(c: Change) {
   if (!v) return;
   const page = pageOf(c.page)!;
   const structural = c.edit.kind === 'split' || c.edit.kind === 'merge' || c.edit.kind === 'page';
+  if (c.how !== 'do' || structural) applyFontLocks(c.page);
   v.version++;
   for (const id of c.boxes) v.dirty.add(id);
   if (structural) v.structural = true;
