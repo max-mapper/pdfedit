@@ -478,6 +478,8 @@ function applyStyle(box: Box, para: number | null, patch: StylePatch): void {
     for (const k of PARA_KEYS) if (patch[k] !== undefined) (p as Record<string, unknown>)[k] = patch[k];
     for (const r of p.runs) {
       for (const k of RUN_KEYS) if (patch[k] !== undefined) (r as Record<string, unknown>)[k] = clone(patch[k]);
+      // a weight set from the panel is a face's weight, no longer the document's stroked bold
+      if (patch.bold !== undefined) delete r.strokeBold;
       // a weight or slant change on a shipped face picks the matching face
       if (patch.font === undefined && (patch.bold !== undefined || patch.italic !== undefined)) {
         r.font = r.font.source === 'shipped' ? substituteRef({ text: r.text, bold: r.bold, italic: r.italic, font: r.font })

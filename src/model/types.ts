@@ -25,6 +25,9 @@ export type Run = {
   color: RGB;
   charSpacing: number;     // points added after each glyph (PDF Tc); 0 for Latin text by default (the reset)
   bold: boolean; italic: boolean; underline: boolean;
+  /** Bold drawn as the document draws it: the regular face filled and stroked in its colour (render mode 2), with
+   *  this line width as a fraction of `size`. Absent for a bold face, and cleared when the weight is set. */
+  strokeBold?: number;
 };
 
 export type Paragraph = {
@@ -115,6 +118,9 @@ export interface Page {
   /** Optional: edits to the page's objects (move, resize, turn, delete, …; src/objects/ops.ts), in order, recorded
    *  against the source file's object ids. Export writes them by surgery (src/export/objects.ts). */
   objectOps?: ObjectOp[];
+  /** Optional (src/model/build.ts fills it): each document font's embedded TrueType/OpenType program, by PDF
+   *  BaseFont: unitsPerEm and fontRevision, which tell a family's releases apart (src/fonts/google.ts). */
+  fonts?: Record<string, { upem: number; revision: number }>;
 }
 
 export type Doc = { pages: Page[]; title?: string };
@@ -140,7 +146,7 @@ export type LaidBox = {
   // x: PDF x of the frame's left edge; a glyph's x is relative to it, its y is an offset above the baseline (points)
   // c: the glyph's cluster offset in its paragraph's text (-1: drawn, not text: a marker or an inserted hyphen);
   // p: the pen position before it along the line (x like a glyph's x; vertical boxes: distance down the column)
-  lines: { baseline: number /* PDF y */; x: number; runs: { font: FontRef; size: number; color: RGB; glyphs: { gid: number; x: number; y: number; text: string; c?: number; p?: number }[];
+  lines: { baseline: number /* PDF y */; x: number; runs: { font: FontRef; size: number; color: RGB; stroke?: number; glyphs: { gid: number; x: number; y: number; text: string; c?: number; p?: number }[];
     face?: Face /* the shaped face (src/model/layout.ts sets it): what export subsets and the preview draws */
     /** Vertical boxes: upright glyphs (face is a src/text verticalFace() view, written with an Identity-V font) or
      *  sideways (a sidewaysFace() view: rotated 90° clockwise, horizontal font). */

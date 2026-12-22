@@ -4,7 +4,7 @@ import type { Char, PdfDoc, PdfPage } from '../engine/pdfium.ts';
 import type { PageInput, Result } from '../layout/types.ts';
 import { isPlain } from '../engine/view.ts';
 import { detectBoxes } from '../layout/detect.ts';
-import { isBoldChar } from '../layout/fontstyle.ts';
+import { isBoldChar, isStrokedBold } from '../layout/fontstyle.ts';
 import type { Box, Doc, FontRef, Page, Paragraph, RGB, Run, SourceLines, SourceState } from './types.ts';
 export { dominantRun, styleKeyOf } from './style.ts';
 import { dominantRun } from './style.ts';
@@ -157,7 +157,10 @@ export function buildPageFrom(n: number, input: PageInput, det: Result): Page {
       heightPinned: false, writingMode: b.vertical ? 'vertical-rl' : 'horizontal-tb',
     };
   });
-  const page: Page = { n, w: input.w, h: input.h, boxes, ...(input.view && !isPlain(input.view) ? { view: { ...input.view } } : {}) };
+  const fonts: Record<string, { upem: number; revision: number }> = {};
+  for (const o of input.textObjects) if (o.program && o.fontName && !fonts[o.fontName]) fonts[o.fontName] = { ...o.program };
+  const page: Page = { n, w: input.w, h: input.h, boxes, ...(input.view && !isPlain(input.view) ? { view: { ...input.view } } : {}),
+    ...(Object.keys(fonts).length ? { fonts } : {}) };
   for (const b of builders) b(page, input, det);
   return page;
 }
@@ -371,7 +374,7 @@ function paraLeft(lineChars: number[][], chars: Char[]): number | null {
   return x;
 }
 
-type Style = { font: FontRef; size: number; color: RGB; bold: boolean; italic: boolean; key: string };
+type Style = { font: FontRef; size: number; color: RGB; bold: boolean; italic: boolean; strokeBold: number; key: string };
 
 /** Styles per character, then runs over the paragraph text. The paragraph text has spaces the detector inserted
  *  (word gaps, line joins) and lacks dropped soft hyphens, so characters are aligned to the text greedily: a text
@@ -409,6 +412,7 @@ export function runsOf(text: string, charIdx: number[], chars: Char[]): Run[] {
     runs.push({
       text: cur.text, font: { ...cur.st.font }, size: cur.st.size, color: [...cur.st.color] as RGB,
       charSpacing: spacingEstimate(cur.cs, cur.st.size), bold: cur.st.bold, italic: cur.st.italic, underline: false,
+      ...(cur.st.strokeBold ? { strokeBold: cur.st.strokeBold } : {}),
     });
   };
   cps.forEach((ch, k) => {
@@ -421,7 +425,8 @@ export function runsOf(text: string, charIdx: number[], chars: Char[]): Run[] {
   flush();
   if (!runs.length) {
     const st = first;
-    runs.push({ text: '', font: { ...st.font }, size: st.size, color: [...st.color] as RGB, charSpacing: 0, bold: st.bold, italic: st.italic, underline: false });
+    runs.push({ text: '', font: { ...st.font }, size: st.size, color: [...st.color] as RGB, charSpacing: 0, bold: st.bold, italic: st.italic, underline: false,
+      ...(st.strokeBold ? { strokeBold: st.strokeBold } : {}) });
   }
   return runs;
 }
@@ -435,19 +440,22 @@ function styleOf(c: Char, cache: Map<string, Style>): Style {
   const k = useStroke ? c.stroke! : c.fill;
   const color: RGB = [round(k[0] / 255, 4), round(k[1] / 255, 4), round(k[2] / 255, 4)];
   const bold = isBoldChar(c);
-  const key = `${c.fontName}|${size}|${color.join(',')}|${c.weight}|${c.fontFlags}|${bold}`;
+  // bold drawn by stroking the glyphs: the line width as a fraction of the size (the line width is in the text
+  // object's user space and the size on the page, so this holds when the CTM does not scale)
+  const strokeBold = isStrokedBold(c) && c.strokeWidth !== undefined && c.strokeWidth > 0 && c.fontSize > 0 ? round(c.strokeWidth / c.fontSize, 5) : 0;
+  const key = `${c.fontName}|${size}|${color.join(',')}|${c.weight}|${c.fontFlags}|${bold}|${strokeBold}`;
   let st = cache.get(key);
   if (st) return st;
   const name = c.fontName;
   const italic = ITALIC_NAME.test(name) || (c.fontFlags >= 0 && (c.fontFlags & FLAG_ITALIC) !== 0);
   const serif = SERIF_NAME.test(name) || (!SANS_NAME.test(name) && c.fontFlags >= 0 && (c.fontFlags & FLAG_SERIF) !== 0);
-  st = { font: { source: 'document', name, bold, italic, serif }, size, color, bold, italic, key };
+  st = { font: { source: 'document', name, bold, italic, serif }, size, color, bold, italic, strokeBold, key };
   cache.set(key, st);
   return st;
 }
 
 function defaultStyle(): Style {
-  return { font: { source: 'document', name: '', bold: false, italic: false, serif: false }, size: 10, color: [0, 0, 0], bold: false, italic: false, key: '' };
+  return { font: { source: 'document', name: '', bold: false, italic: false, serif: false }, size: 10, color: [0, 0, 0], bold: false, italic: false, strokeBold: 0, key: '' };
 }
 
 /** The space between a character's advance and the next character's origin, in the same text object on the same

@@ -4,7 +4,7 @@
 // 'report' mode, and the result rendered, so the page can show the real PDF instead of the preview) and the final
 // export of the whole document. Export lays the boxes out again here with the same fonts and code as the main thread
 // (src/model/layout.ts is deterministic), so the glyphs written are the glyphs previewed.
-import { prepareSubstitutes } from '../src/fonts/apply.ts';
+import { inexactFace, prepareSubstitutes } from '../src/fonts/apply.ts';
 import wasmUrl from '@embedpdf/pdfium/pdfium.wasm?url';
 import { openPdfium, type PdfDoc } from '../src/engine/pdfium.ts';
 import { detectBoxes } from '../src/layout/detect.ts';
@@ -62,6 +62,25 @@ function docFor(source: 'orig' | 'commit', n: number, commitId?: number): PdfDoc
   return c && c.id === commitId ? c.doc : null;
 }
 
+/** Exact font matches only: an edited box laid in any other face is written as it was (not edited), so no other
+ *  font enters the file; returns those boxes with the reason, per page. */
+function keepInexact(d: Doc, cache: LayoutCache, F: FontRegistry): Map<number, { box: string; reason: string }[]> {
+  const out = new Map<number, { box: string; reason: string }[]>();
+  d.pages.forEach((page, n) => {
+    if (!page) return;
+    page.boxes = page.boxes.map((b) => {
+      if (!b.edited) return b;
+      const why = inexactFace(cache.get(n, b), F);
+      if (!why) return b;
+      const list = out.get(n) ?? [];
+      list.push({ box: b.id, reason: `kept as it was: ${why}` });
+      out.set(n, list);
+      return { ...b, edited: false };
+    });
+  });
+  return out;
+}
+
 async function commit(m: Extract<Req, { kind: 'commit' }>): Promise<void> {
   const t0 = performance.now();
   const base: CommitResult = { kind: 'committed', n: m.n, id: m.id, version: m.version, stale: false, scale: m.scale, written: [], skipped: [], failures: [], ms: 0 };
@@ -71,6 +90,7 @@ async function commit(m: Extract<Req, { kind: 'commit' }>): Promise<void> {
   one.pages[m.n] = m.page;
   await prepareSubstitutes(one, F, { pages: [m.n], all: true });   // the same faces the main thread drew with
   const cache = new LayoutCache(F);
+  const kept = m.exact ? keepInexact(one, cache, F) : new Map<number, { box: string; reason: string }[]>();
   let bytes: Uint8Array | null = null;
   let report: ExportReport;
   try {
@@ -85,7 +105,7 @@ async function commit(m: Extract<Req, { kind: 'commit' }>): Promise<void> {
   if ((latestCommit.get(m.n) ?? 0) > m.id || (minVersion.get(m.n) ?? 0) > m.version) { post({ ...base, stale: true, ms: Math.round(performance.now() - t0) }); return; }
   const pr = report.pages.find((p) => p.page === m.n);
   base.written = pr?.written.map((w) => w.box) ?? [];
-  base.skipped = pr?.skipped ?? [];
+  base.skipped = [...(pr?.skipped ?? []), ...(kept.get(m.n) ?? [])];
   base.failures = report.failures;
   if (pr?.objectsSkipped?.length) base.objectsSkipped = pr.objectsSkipped.map((x) => ({ id: x.id, reason: x.reason }));
   if (bytes) {
@@ -115,8 +135,14 @@ async function exportAll(m: Extract<Req, { kind: 'export' }>): Promise<void> {
   const [pdfium, F] = await Promise.all([P, fonts()]);
   await prepareSubstitutes(m.doc, F, { all: true });
   const cache = new LayoutCache(F);
+  const kept = m.exact ? keepInexact(m.doc, cache, F) : new Map<number, { box: string; reason: string }[]>();
   try {
     const { bytes, report } = await exportDoc(original, m.doc, (pn, b) => cache.get(pn, b), exportOptions(F, pdfium));
+    for (const [n, list] of kept) {
+      const pr = report.pages.find((p) => p.page === n);
+      if (pr) pr.skipped.push(...list);
+      else report.failures.push(...list.map((k) => `page ${n + 1}, ${k.box}: ${k.reason}`));
+    }
     const buf = bytes.slice().buffer;
     post({ kind: 'exported', id: m.id, bytes: buf, report, error: null }, [buf]);
   } catch (e) {

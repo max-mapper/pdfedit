@@ -12,11 +12,13 @@ export type Req =
   | { kind: 'render'; req: number; n: number; scale: number; source: Source; commitId?: number; model: boolean }
   | { kind: 'thumb'; n: number; scale: number; source: Source; commitId?: number }
   /** Background export of one page (the page's current model) and a render of the result. */
-  | { kind: 'commit'; n: number; id: number; version: number; page: Page; scale: number }
+  /** `exact`: only exact font matches may be written (src/fonts/apply.ts inexactFace); other edited boxes stay as
+   *  they were and are reported skipped. */
+  | { kind: 'commit'; n: number; id: number; version: number; page: Page; scale: number; exact: boolean }
   /** A newer edit on page `n`: queued commits of older versions are skipped. */
   | { kind: 'invalidate'; n: number; version: number }
   /** The final export of the whole document. */
-  | { kind: 'export'; id: number; doc: Doc }
+  | { kind: 'export'; id: number; doc: Doc; exact: boolean }
   /** A worker op (app/ops/*.ts) by name, answered with 'op-result' and the same id. */
   | { kind: 'op'; id: number; op: string; args: unknown };
 

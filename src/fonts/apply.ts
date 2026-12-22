@@ -3,18 +3,36 @@
 // that font are then laid out (and exported) in it instead of the generic Noto face. Names, descriptor flags and
 // weights go into the matcher; no text or font data leaves the machine. A face from a Google Fonts family is
 // downloaded by its URL (src/fonts/google.ts).
-import type { Doc } from '../model/types.ts';
-import { catalogFaceId, hasCjk, parseCatalogFaceId, type FontRegistry } from '../model/fonts.ts';
+import type { Doc, LaidBox } from '../model/types.ts';
+import { catalogFaceId, faceBold, hasCjk, parseCatalogFaceId, type FontRegistry } from '../model/fonts.ts';
 import { suggestSubstitutes, type Suggestion } from './substitute.ts';
 
 export type SubstitutionRow = { font: string; script: 'latn' | 'jpan'; bold: boolean; family: string; face: string; match: Suggestion['match'] };
+
+/** Why a laid box may not be written when only exact matches are allowed (null: it may): a run set in a face that
+ *  is not the exact match of its own document font (a fallback face, a face picked by hand, or text in a script the
+ *  font's family does not cover), or a glyph the face lacks. */
+export function inexactFace(laid: LaidBox, fonts: FontRegistry): string | null {
+  for (const l of laid.lines) for (const r of l.runs) {
+    if (!r.glyphs.length) continue;
+    const from = r.font.from;
+    const name = r.font.name.replace(/#vertical$/, '');
+    const exact = !!from && (['latn', 'jpan'] as const).some((s) => [false, true].some((b) => {
+      const c = fonts.substituteFor(from, s, b);
+      return c?.match === 'exact' && c.id === name;
+    }));
+    if (!exact) return from ? `no exact match for its font (${from}) for this text` : 'its font is not the document\'s own';
+    if (r.glyphs.some((g) => g.gid === 0)) return `its font (${from}) has no glyph for some of this text`;
+  }
+  return null;
+}
 
 /** Chooses and loads a substitute for each (document font, script, weight) the edited runs need. Returns what it chose. */
 /** `all`: every box's fonts (not only edited ones), for Latin and Japanese text and both weights, so an editor can
  *  resolve any run however it is edited (the editor app runs this on each page as it arrives, and its worker before
  *  export: the choice depends only on the font name and the available files, so both make the same one). */
 export async function prepareSubstitutes(doc: Doc, fonts: FontRegistry, opts: { pages?: number[]; limit?: number; all?: boolean } = {}): Promise<SubstitutionRow[]> {
-  type Need = { font: string; script: 'latn' | 'jpan'; bold: boolean; italic: boolean; serif: boolean };
+  type Need = { font: string; script: 'latn' | 'jpan'; bold: boolean; italic: boolean; serif: boolean; program?: { upem: number; revision: number } };
   const needs = new Map<string, Need>();
   const pages = opts.pages ? opts.pages.map((i) => doc.pages[i]).filter(Boolean) : doc.pages;
   for (const page of pages) for (const b of page.boxes) {
@@ -22,10 +40,10 @@ export async function prepareSubstitutes(doc: Doc, fonts: FontRegistry, opts: { 
     for (const p of b.paragraphs) for (const r of p.runs) {
       const name = r.font.source === 'document' ? r.font.name : r.font.from;
       if (!name || (!opts.all && !r.text.trim())) continue;
-      const combos: ['latn' | 'jpan', boolean][] = opts.all ? [['latn', false], ['latn', true], ['jpan', false], ['jpan', true]] : [[hasCjk(r.text) ? 'jpan' : 'latn', r.bold]];
+      const combos: ['latn' | 'jpan', boolean][] = opts.all ? [['latn', false], ['latn', true], ['jpan', false], ['jpan', true]] : [[hasCjk(r.text) ? 'jpan' : 'latn', faceBold(r)]];
       for (const [script, bold] of combos) {
         const key = `${name}\u0000${script}\u0000${bold}`;
-        if (!needs.has(key) && !fonts.substituteFor(name, script, bold)) needs.set(key, { font: name, script, bold, italic: r.italic, serif: r.font.serif });
+        if (!needs.has(key) && !fonts.substituteFor(name, script, bold)) needs.set(key, { font: name, script, bold, italic: r.italic, serif: r.font.serif, program: page.fonts?.[name] });
       }
     }
   }
@@ -41,6 +59,7 @@ export async function prepareSubstitutes(doc: Doc, fonts: FontRegistry, opts: { 
     const sugg = suggestSubstitutes({
       name: n.font, script: n.script, weight: n.bold ? 700 : 400,
       flags: (n.serif ? 2 : 0) | (n.italic ? 64 : 0) | (n.bold ? 1 << 18 : 0),
+      ...(n.program ? { upem: n.program.upem, revision: n.program.revision } : {}),
     }, { limit: opts.limit ?? 5 });
     // the best suggestion whose file the registry can load (fonts/ in Node, the app's own files in a browser)
     const ok = await fonts.ensure(sugg.map((s) => s.file));

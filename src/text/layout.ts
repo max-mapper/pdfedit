@@ -45,7 +45,13 @@ import { mapText } from './textdiff.ts';
 export type Align = 'left' | 'center' | 'right' | 'justify';
 export type Rgb = [number, number, number];
 
-export type RunIn = { text: string; face: Face; size: number; charSpacing?: number; color?: Rgb };
+export type RunIn = {
+  text: string; face: Face; size: number; charSpacing?: number; color?: Rgb;
+  /** Fill and stroke the glyphs in the run's colour with this line width (points): a document's stroked bold. */
+  stroke?: number;
+  /** HarfBuzz feature strings for this run, after the paragraph's (ParaOpts.features). */
+  features?: string[];
+};
 export type ParaIn = {
   runs: RunIn[]; align?: Align; leading?: number /* × size, default 1.2 */;
   /** First-line indent, points (horizontal text): positive moves the first line right; negative is a hanging
@@ -100,6 +106,8 @@ export type LayoutOptions = {
 export type LineGlyph = { gid: number; x: number; y: number; text: string; c?: number; p?: number };
 export type LineRun = {
   face: Face; size: number; color: Rgb; glyphs: LineGlyph[];
+  /** The input run's stroke line width (RunIn.stroke). */
+  stroke?: number;
   /** Vertical layouts only: upright glyphs (face is verticalFace(run face)) or sideways (sidewaysFace(run face)). */
   orientation?: 'upright' | 'sideways';
 };
@@ -315,7 +323,7 @@ function layoutHorizontal(para: ParaIn, pi: number, W: number, opts: LayoutOptio
     visible.forEach((it, i) => {
       if (it.run !== prevRun) {
         const r = runs[it.run];
-        outRuns.push({ face: r.face, size: r.size, color: r.color ?? [0, 0, 0], glyphs: [] });
+        outRuns.push({ face: r.face, size: r.size, color: r.color ?? [0, 0, 0], ...(r.stroke ? { stroke: r.stroke } : {}), glyphs: [] });
         prevRun = it.run;
       }
       outRuns[outRuns.length - 1].glyphs.push({ gid: it.gid, x: x0 + xs[i] + it.dx, y: it.dy, text: it.text, c: it.ins ? -1 : it.cluster, p: x0 + xs[i] });
@@ -726,7 +734,7 @@ export function layoutSourceLines(para: ParaIn, src: SourceParaIn, opts: LayoutO
         if (key !== prevKey) {
           const r = runs[it.run];
           const face = it.orient === 'u' ? verticalFace(r.face) : it.orient === 's' ? sidewaysFace(r.face) : r.face;
-          outRuns.push({ face, size: r.size, color: r.color ?? [0, 0, 0], glyphs: [],
+          outRuns.push({ face, size: r.size, color: r.color ?? [0, 0, 0], ...(r.stroke ? { stroke: r.stroke } : {}), glyphs: [],
             ...(it.orient === 'h' ? {} : { orientation: it.orient === 'u' ? 'upright' as const : 'sideways' as const }) });
           prevKey = key;
         }
@@ -749,7 +757,7 @@ export function layoutSourceLines(para: ParaIn, src: SourceParaIn, opts: LayoutO
         const lastRun = outRuns[outRuns.length - 1];
         const g = { gid: hy.gid, x: hx + hy.dx, y: hy.dy, text: '-', c: -1, p: hx };
         if (lastRun && lastRun.face === r.face && lastRun.size === r.size) lastRun.glyphs.push(g);
-        else outRuns.push({ face: r.face, size: r.size, color: r.color ?? [0, 0, 0], glyphs: [g] });
+        else outRuns.push({ face: r.face, size: r.size, color: r.color ?? [0, 0, 0], ...(r.stroke ? { stroke: r.stroke } : {}), glyphs: [g] });
         hyphen = true;
         hyphenated++;
       }
@@ -900,7 +908,7 @@ function layoutOne(para: ParaIn, pi: number, W: number, opts: LayoutOptions, top
         const run = runs[it.run];
         const face = it.orient === 'u' ? verticalFace(run.face) : it.orient === 's' ? sidewaysFace(run.face) : run.face;
         outRuns.push({
-          face, size: run.size, color: run.color ?? [0, 0, 0], glyphs: [],
+          face, size: run.size, color: run.color ?? [0, 0, 0], ...(run.stroke ? { stroke: run.stroke } : {}), glyphs: [],
           ...(it.orient === 'h' ? {} : { orientation: it.orient === 'u' ? 'upright' as const : 'sideways' as const }),
         });
         prevKey = key;
@@ -958,7 +966,7 @@ function buildItems(runs: RunIn[], P: string, features: string[] | undefined, ve
       }
     }
     for (const pc of pieces) {
-      const glyphs = shape(face, run.text.slice(pc.start, pc.end), { features, direction: pc.orient === 'u' ? 'ttb' : 'ltr' });
+      const glyphs = shape(face, run.text.slice(pc.start, pc.end), { features: run.features ? [...(features ?? []), ...run.features] : features, direction: pc.orient === 'u' ? 'ttb' : 'ltr' });
       const mid = pc.orient === 's' ? emCenter(face) : 0;
       for (const g of glyphs) {
         const cluster = base + pc.start + g.cluster;

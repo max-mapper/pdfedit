@@ -34,6 +34,11 @@ export type ShippedFaceId = keyof typeof SHIPPED_FACES;
 
 const CJK_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Hangul}\u3000-\u303f\uff00-\uffef]/u;
 
+/** The weight of face a run is set in: a stroked bold (Run.strokeBold) is the regular face, stroked. */
+export function faceBold(run: Pick<Run, 'bold' | 'strokeBold'>): boolean {
+  return run.bold && !run.strokeBold;
+}
+
 /** True when the text holds a CJK character (Han, kana, Hangul, CJK punctuation or full-width forms). */
 export function hasCjk(text: string): boolean {
   return CJK_RE.test(text);
@@ -167,7 +172,9 @@ export class FontRegistry {
   }
 
   /** The face and font a run is laid out in. */
-  resolve(run: Pick<Run, 'text' | 'font' | 'bold' | 'italic'>): { face: Face; font: FontRef } {
+  /** `exact`: the face is the exact match of the run's own document font (src/fonts/substitute.ts). */
+  resolve(run0: Pick<Run, 'text' | 'font' | 'bold' | 'italic' | 'strokeBold'>): { face: Face; font: FontRef; exact?: boolean } {
+    const run = { ...run0, bold: faceBold(run0) };
     // a run picked into a catalogue face keeps it; a document font with a matched substitute is set in that
     if (run.font.source === 'shipped' && parseCatalogFaceId(run.font.name) && this.catBytes.has(parseCatalogFaceId(run.font.name)!.file))
       return { face: this.face(run.font), font: run.font };
@@ -176,7 +183,7 @@ export class FontRegistry {
       const c = this.substituteFor(docName, hasCjk(run.text) ? 'jpan' : 'latn', run.bold);
       if (c && this.catBytes.has(parseCatalogFaceId(c.id)!.file)) {
         const font: FontRef = { source: 'shipped', name: c.id, bold: run.bold, italic: run.italic, serif: run.font.serif, from: docName };
-        return { face: this.face(c.id), font };
+        return { face: this.face(c.id), font, ...(c.match === 'exact' ? { exact: true } : {}) };
       }
     }
     const font = fontFor(run);

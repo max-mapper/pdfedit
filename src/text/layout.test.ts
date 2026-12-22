@@ -147,3 +147,15 @@ test('charSpacing widens a line by charSpacing per glyph gap; line breaks and pa
   assert.deepEqual(two.lines.map((l) => l.para), [0, 1]);
   assert.ok(Math.abs(two.height - (12 * 1.2 * 2 + 6)) < 1e-9);
 });
+
+test('a stroked run is emitted filled and stroked in its colour (2 Tr, its line width); other runs are filled (0 Tr)', async () => {
+  const { emit } = await import('./emit.ts');
+  const { sans } = await testFaces();
+  const L = layoutParagraphs([{ runs: [{ text: 'Bold ', face: sans, size: 9, color: [0.1, 0.1, 0.1], stroke: 0.36 }, { text: 'regular', face: sans, size: 9 }] }], { width: 300 });
+  assert.equal(L.lines[0].runs[0].stroke, 0.36);
+  assert.equal(L.lines[0].runs[1].stroke, undefined);
+  const ops = new TextDecoder().decode(emit(L, { x: 0, yTop: 100 }, () => 'F1'));
+  const i = ops.indexOf('0.1 0.1 0.1 RG 0.36 w 0 j 10 M 2 Tr'), j = ops.lastIndexOf('\n0 Tr');
+  assert.ok(i > 0, ops);
+  assert.ok(j > i, 'the regular run goes back to 0 Tr');
+});

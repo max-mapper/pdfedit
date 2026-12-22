@@ -36,7 +36,7 @@ import { loadConnector, type Connector, type ConnectorHost } from './connector.t
 import { dragInUser, fromView, rectToPixels, rectToView, type ViewBox } from '../src/engine/view.ts';
 import type { PageReport } from '../src/export/export.ts';
 import type { FontRegistry } from '../src/model/fonts.ts';
-import { substituteRef, hasCjk, parseCatalogFaceId } from '../src/model/fonts.ts';
+import { substituteRef, faceBold, hasCjk, parseCatalogFaceId } from '../src/model/fonts.ts';
 import { Editor, type Change, type StylePatch } from '../src/model/edit.ts';
 import { TextInput } from '../web/textinput.ts';
 import { caretLines, hitTest } from '../src/model/caret.ts';
@@ -561,7 +561,7 @@ function fontLock(n: number, b: Box): string | null {
   for (const p of b.paragraphs) for (const r of p.runs) {
     const name = r.font.source === 'document' ? r.font.name : r.font.from;
     if (!name) continue;                                              // a face the user picked
-    if (fonts.substituteFor(name, hasCjk(r.text) ? 'jpan' : 'latn', r.bold)?.match !== 'exact') return `${NO_EXACT} (${parseFontName(name).base})`;
+    if (fonts.substituteFor(name, hasCjk(r.text) ? 'jpan' : 'latn', faceBold(r))?.match !== 'exact') return `${NO_EXACT} (${parseFontName(name).base})`;
   }
   return null;
 }
@@ -1020,7 +1020,7 @@ function commit(v: PageView) {
   const id = ++commitSeq;
   const L = laidFn(v.n);
   v.inflight = { id, version: v.version, rects: new Map(edited.map((b) => [b.id, drawnRect(b, L(b))])), ids: new Set(page.boxes.map((b) => b.id)) };
-  send({ kind: 'commit', n: v.n, id, version: v.version, page, scale: scaleFor(v) });
+  send({ kind: 'commit', n: v.n, id, version: v.version, page, scale: scaleFor(v), exact: !ui.substitute.checked });
   updateStatus();
 }
 
@@ -1347,7 +1347,7 @@ ui.export.addEventListener('click', async () => {
   ui.export.disabled = true;
   ui.export.textContent = 'Exporting…';
   ui.exportBody.replaceChildren(h('p', { class: 'muted' }, 'Writing and verifying…'));
-  send({ kind: 'export', id: exportPending, doc: { pages: doc.pages } });
+  send({ kind: 'export', id: exportPending, doc: { pages: doc.pages }, exact: !ui.substitute.checked });
 });
 function onExported(m: Extract<Res, { kind: 'exported' }>) {
   if (m.id !== exportPending) return;

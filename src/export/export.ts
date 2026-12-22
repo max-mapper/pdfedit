@@ -337,7 +337,7 @@ function toLayout(laid: LaidBox, faceOf: (f: FontRef) => Face): { layout: Layout
   const lines: Line[] = laid.lines.map((l) => ({
     baseline: yTop - l.baseline, width: 0, height: 0, para: 0, overflow: false,
     runs: l.runs.map((r) => ({
-      face: faceOf(r.font), size: r.size, color: r.color,
+      face: faceOf(r.font), size: r.size, color: r.color, ...(r.stroke ? { stroke: r.stroke } : {}),
       glyphs: r.glyphs.map((g) => ({ gid: g.gid, x: l.x - x0 + g.x, y: g.y, text: g.text })),
     })),
   }));

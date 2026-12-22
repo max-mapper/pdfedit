@@ -12,6 +12,8 @@ export type Char = {
   fontName: string; fontFlags: number; weight: number; fill: [number, number, number, number]; angle: number;
   /** Stroke colour (RGBA) and the text object's render mode (0 fill, 1 stroke, 2 fill + stroke, 3 invisible, …). */
   stroke?: [number, number, number, number]; renderMode?: number;
+  /** The text object's line width (w), in its user space, when its render mode strokes (1, 2, 5, 6). */
+  strokeWidth?: number;
   generated: boolean; obj: number;
 };
 export type TextObj = {
@@ -19,9 +21,32 @@ export type TextObj = {
   fontName: string; embedded: boolean; fontSize: number; text: string; chars: number[];
   z: number;                // paint order among all page objects (forms' contents included), 0 = painted first
   renderMode: number;       // text rendering mode (Tr): 3 = invisible, 7 = clip only; -1 unknown
+  strokeWidth: number;      // line width (w) in the object's user space; -1 unknown
+  /** The font's embedded TrueType/OpenType program: its head table's unitsPerEm and fontRevision. Absent when the
+   *  font is not embedded or its program is not sfnt (a bare CFF or Type 1 program). */
+  program?: FontProgram;
   fillAlpha: number;        // fill alpha 0..255 (255 when unknown)
   clip: Rect | null;        // bounding box of the object's clip region in page space (null: not clipped); text outside it is not painted
 };
+export type FontProgram = { upem: number; revision: number };
+
+/** unitsPerEm and fontRevision from an sfnt's head table; null when the bytes are not an sfnt. */
+export function sfntHead(b: Uint8Array): FontProgram | null {
+  if (b.length < 12) return null;
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const tag = v.getUint32(0);
+  if (tag !== 0x00010000 && tag !== 0x4f54544f && tag !== 0x74727565) return null;   // 1.0, 'OTTO', 'true'
+  const n = v.getUint16(4);
+  for (let i = 0; i < n && 12 + i * 16 + 16 <= b.length; i++) {
+    const r = 12 + i * 16;
+    if (v.getUint32(r) !== 0x68656164) continue;                                       // 'head'
+    const o = v.getUint32(r + 8);
+    if (o + 20 > b.length) return null;
+    return { upem: v.getUint16(o + 18), revision: Math.round((v.getInt32(o + 4) / 65536) * 1000) / 1000 };
+  }
+  return null;
+}
+
 /** A non-text page object, in page space: the material panels, table rulings and pictures are detected from. */
 export type Shape = {
   index: number; kind: 'path' | 'image' | 'shading'; bounds: Rect; inForm: boolean;
@@ -151,6 +176,27 @@ function makePdfium(M: Module): Pdfium {
     return s;
   }
 
+  /** A font's embedded program's head numbers, read once per font per page walk (`programs`: font handle → result). */
+  function programOf(font: number, programs: Map<number, FontProgram | null>): FontProgram | null {
+    if (!font || M.FPDFFont_GetIsEmbedded(font) !== 1) return null;
+    if (programs.has(font)) return programs.get(font)!;
+    let out: FontProgram | null = null;
+    const lenPtr = malloc(8);
+    try {
+      if (M.FPDFFont_GetFontData(font, 0, 0, lenPtr)) {
+        const len = raw.getValue(lenPtr, 'i32') as number;
+        if (len > 0) {
+          const buf = malloc(len);
+          try {
+            if (M.FPDFFont_GetFontData(font, buf, len, lenPtr)) out = sfntHead(raw.HEAPU8.slice(buf, buf + len));
+          } finally { free(buf); }
+        }
+      }
+    } finally { free(lenPtr); }
+    programs.set(font, out);
+    return out;
+  }
+
   function fontName(font: number): string {
     if (!font) return '';
     const n = M.FPDFFont_GetBaseFontName(font, 0, 0);
@@ -209,6 +255,7 @@ function makePdfium(M: Module): Pdfium {
       function walkObjects(): { handle: number; rec: TextObj }[] {
         if (objs) return objs;
         const out: { handle: number; rec: TextObj }[] = [];
+        const programs = new Map<number, FontProgram | null>();
         let top = 0, zc = 0;
         const visit = (handle: number, inForm: boolean) => {
           const z = zc++;
@@ -224,6 +271,7 @@ function makePdfium(M: Module): Pdfium {
           M.FPDFPageObj_GetMatrix(handle, scratch);
           const matrix = [0, 1, 2, 3, 4, 5].map((k) => f32(scratch + k * 4));
           const font = M.FPDFTextObj_GetFont(handle);
+          const program = programOf(font, programs);
           M.FPDFTextObj_GetFontSize(handle, scratch + 32);
           const tlen = M.FPDFTextObj_GetText(handle, tp, 0, 0);
           let text = '';
@@ -255,6 +303,8 @@ function makePdfium(M: Module): Pdfium {
             index: out.length, topIndex: inForm ? null : top++, inForm, bounds, matrix,
             fontName: fontName(font), embedded: font ? M.FPDFFont_GetIsEmbedded(font) === 1 : false,
             fontSize: f32(scratch + 32), text, chars: [], z, renderMode: M.FPDFTextObj_GetTextRenderMode(handle),
+            strokeWidth: M.FPDFPageObj_GetStrokeWidth(handle, scratch + 60) ? f32(scratch + 60) : -1,
+            ...(program ? { program } : {}),
             clip, fillAlpha: M.FPDFPageObj_GetFillColor(handle, scratch + 36, scratch + 40, scratch + 44, scratch + 48) ? u32(scratch + 48) : 255,
           } });
         };
@@ -300,7 +350,8 @@ function makePdfium(M: Module): Pdfium {
             out.push({
               i, unicode: cp ? String.fromCodePoint(cp) : '', box, loose, origin,
               fontSize: raw0 * scale, fontSizeRaw: raw0, fontName, fontFlags: flags,
-              weight: M.FPDFText_GetFontWeight(tp, i), fill, ...(stroke ? { stroke } : {}), ...(rec ? { renderMode: rec.renderMode } : {}), angle: M.FPDFText_GetCharAngle(tp, i),
+              weight: M.FPDFText_GetFontWeight(tp, i), fill, ...(stroke ? { stroke } : {}), ...(rec ? { renderMode: rec.renderMode } : {}),
+              ...(rec && [1, 2, 5, 6].includes(rec.renderMode) && rec.strokeWidth >= 0 ? { strokeWidth: rec.strokeWidth } : {}), angle: M.FPDFText_GetCharAngle(tp, i),
               generated: M.FPDFText_IsGenerated(tp, i) === 1, obj: rec ? rec.index : -1,
             });
           }

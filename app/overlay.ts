@@ -154,10 +154,19 @@ export class Overlay {
         const s = run.size / face.upem;
         // sideways glyphs (vertical text) are written under `0 -1 1 0 x y Tm`
         const sideways = run.orientation === 'sideways' || face.orientation === 'sideways';
+        // a stroked bold: the glyph's outline stroked in its colour too, the line width in glyph units
+        if (run.stroke) {
+          c.strokeStyle = c.fillStyle;
+          c.lineWidth = run.stroke / s;
+          c.lineJoin = 'miter';
+          c.miterLimit = 10;
+        }
         for (const g of run.glyphs) {
           const m = glyphMatrix(this.view, s, line.x + g.x, line.baseline + g.y, sideways);
           c.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
-          c.fill(glyphPath(face, g.gid));
+          const path = glyphPath(face, g.gid);
+          c.fill(path);
+          if (run.stroke) c.stroke(path);
         }
       }
     }

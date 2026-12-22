@@ -109,9 +109,9 @@ function firstDepth(box: Box, laid: number): number {
  *  no runs. `left`: the paragraph's left indent, added to its glyphs' x. */
 function layoutFlowPara(p: Paragraph, W: number, smallest: number, fonts: FontRegistry, fontOf: Map<Face, FontRef>): { L: Layout; left: number } | null {
   const runs: RunIn[] = p.runs.map((r) => {
-    const { face, font } = fonts.resolve(r);
+    const { face, font, exact } = fonts.resolve(r);
     fontOf.set(face, font);
-    return { text: r.text, face, size: r.size, charSpacing: r.charSpacing, color: r.color };
+    return { text: r.text, face, size: r.size, charSpacing: r.charSpacing, color: r.color, ...(r.strokeBold ? { stroke: r.strokeBold * r.size } : {}), ...(exact ? EXACT_RUN : {}) };
   });
   if (!runs.length) return null;
   const left = Math.max(0, Math.min(p.leftIndent ?? 0, W / 2));
@@ -131,7 +131,7 @@ function layoutFlowPara(p: Paragraph, W: number, smallest: number, fonts: FontRe
 function laidLineOf(line: TextLine, left: number, fontOf: Map<Face, FontRef>) {
   return {
     runs: line.runs.map((r) => ({
-      font: fontOf.get(r.face)!, size: r.size, color: [r.color[0], r.color[1], r.color[2]] as RGB,
+      font: fontOf.get(r.face)!, size: r.size, color: [r.color[0], r.color[1], r.color[2]] as RGB, ...(r.stroke ? { stroke: r.stroke } : {}),
       glyphs: r.glyphs.map((g) => ({ gid: g.gid, x: g.x + left, y: g.y, text: g.text, ...(g.c !== undefined ? { c: g.c } : {}), ...(g.p !== undefined ? { p: g.p + left } : {}) })),
       face: r.face,
     })),
@@ -207,9 +207,9 @@ function layoutKeep(box: Box, fonts: FontRegistry): LaidBox | null {
     let R: SourceLayout | null = null;
     if (keepable(p) && !p.src!.vertical) {
       const runs: RunIn[] = p.runs.map((r) => {
-        const { face, font } = fonts.resolve(r);
+        const { face, font, exact } = fonts.resolve(r);
         fontOf.set(face, font);
-        return { text: r.text, face, size: r.size, charSpacing: r.charSpacing, color: r.color };
+        return { text: r.text, face, size: r.size, charSpacing: r.charSpacing, color: r.color, ...(r.strokeBold ? { stroke: r.strokeBold * r.size } : {}), ...(exact ? EXACT_RUN : {}) };
       });
       const para: ParaIn = { runs, align: p.align, leading: p.leading, indent: p.indent };
       const marker = markerOf(p, fonts, fontOf);
@@ -330,9 +330,9 @@ function layoutVertical(box: Box, fonts: FontRegistry): LaidBox {
   box.paragraphs.forEach((p, pi) => {
     if (pi > 0) x += p.spaceBefore;
     const runs: RunIn[] = p.runs.map((r) => {
-      const { face, font } = fonts.resolve(r);
+      const { face, font, exact } = fonts.resolve(r);
       fontOf.set(face, font);
-      return { text: r.text, face, size: r.size, charSpacing: r.charSpacing, color: r.color };
+      return { text: r.text, face, size: r.size, charSpacing: r.charSpacing, color: r.color, ...(r.strokeBold ? { stroke: r.strokeBold * r.size } : {}), ...(exact ? EXACT_RUN : {}) };
     });
     if (!runs.length) return;
     // width 0: glyph x and column axes come out relative to the right edge
@@ -349,7 +349,7 @@ function layoutVertical(box: Box, fonts: FontRegistry): LaidBox {
             // the vertical font is another PDF font than the horizontal one: its own name, so consumers keyed on the
             // font name (export) keep the two apart
             font: r.orientation === 'upright' ? { ...font, name: `${font.name}${VERTICAL_SUFFIX}` } : font,
-            size: r.size, color: [r.color[0], r.color[1], r.color[2]],
+            size: r.size, color: [r.color[0], r.color[1], r.color[2]], ...(r.stroke ? { stroke: r.stroke } : {}),
             // x relative to the right edge and this paragraph's place in the stack; fixed below
             glyphs: r.glyphs.map((g) => ({ gid: g.gid, x: g.x - x, y: g.y, text: g.text, ...(g.c !== undefined ? { c: g.c, p: g.p } : {}) })),
             face: r.face, ...(r.orientation ? { orientation: r.orientation } : {}),
@@ -409,7 +409,7 @@ function layoutKeepVertical(box: Box, fonts: FontRegistry): LaidBox | null {
     const font = fontOf.get(baseFace(r.face))!;
     return {
       font: r.orientation === 'upright' ? { ...font, name: `${font.name}${VERTICAL_SUFFIX}` } : font,
-      size: r.size, color: [r.color[0], r.color[1], r.color[2]] as RGB,
+      size: r.size, color: [r.color[0], r.color[1], r.color[2]] as RGB, ...(r.stroke ? { stroke: r.stroke } : {}),
       glyphs: r.glyphs.map((g) => ({ gid: g.gid, x: place(g.x), y: g.y, text: g.text, ...(g.c !== undefined ? { c: g.c, p: g.p } : {}) })),
       face: r.face, ...(r.orientation ? { orientation: r.orientation } : {}),
     };
@@ -417,9 +417,9 @@ function layoutKeepVertical(box: Box, fonts: FontRegistry): LaidBox | null {
   box.paragraphs.forEach((p, pi) => {
     const spaceBefore = pi > 0 ? p.spaceBefore : 0;
     const runs: RunIn[] = p.runs.map((r) => {
-      const { face, font } = fonts.resolve(r);
+      const { face, font, exact } = fonts.resolve(r);
       fontOf.set(face, font);
-      return { text: r.text, face, size: r.size, charSpacing: r.charSpacing, color: r.color };
+      return { text: r.text, face, size: r.size, charSpacing: r.charSpacing, color: r.color, ...(r.strokeBold ? { stroke: r.strokeBold * r.size } : {}), ...(exact ? EXACT_RUN : {}) };
     });
     if (!runs.length) return;
     const R = keepable(p) && p.src!.vertical ? layoutSourceLines({ runs, align: p.align, leading: p.leading }, sourceParaIn(box, p), { vertical: true }) : null;
@@ -485,6 +485,11 @@ function layoutKeepVertical(box: Box, fonts: FontRegistry): LaidBox | null {
 
 /** Appended to a FontRef name for runs set upright in vertical text (their PDF font is the Identity-V one). */
 export const VERTICAL_SUFFIX = '#vertical';
+
+/** A run set in the exact match of its document font draws each character with the glyph the document's own subset
+ *  has for it: a PDF subset keeps one glyph per character, so contextual alternates (calt: Inter's raised colon
+ *  between figures) would set new text unlike the document's. */
+const EXACT_RUN: { features: string[] } = { features: ['-calt'] };
 
 /** Laid-out boxes keyed by page and box id, invalidated by the editor on every edit of a box. A box object that
  *  was replaced (undo of a split or merge) is laid out afresh. */

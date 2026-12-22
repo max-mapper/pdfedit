@@ -16,7 +16,7 @@
 //      the instance to load (file and variation coordinates).
 
 import { CATALOG, type Classification, type Family, type FamilyId, type FontFileSpec, type Tier } from './catalog.ts';
-import { familyKey, googleFamily } from './google.ts';
+import { familyKey, googleFamily, googleRelease } from './google.ts';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Types
@@ -59,6 +59,9 @@ export type SourceFontInfo = {
   fixedPitch?: boolean;
   /** From the embedded program, when it is TrueType/OpenType (readSfntInfo). */
   upem?: number;
+  /** The embedded program's head fontRevision: with upem, which release of a Google Fonts family it is
+   *  (googleRelease). */
+  revision?: number;
   os2?: Os2Info;
   hhea?: { ascender: number; descender: number; lineGap: number };
   /** Advance widths by character, 1/1000 em (the font's /W or /Widths read through its ToUnicode). */
@@ -628,7 +631,9 @@ export function suggestSubstitutes(info: SourceFontInfo, opts: SuggestOptions = 
   if (info.familyName) for (const k of familyKeys(info.familyName)) if (!keys.includes(k)) keys.push(k);
   // (not for a catalogue family handed to its proportional sibling: the download would undo that choice)
   const swapped = (f: Family) => f.pitch === 'fixed' && !!f.proportional && !wantFixed;
-  const google = keys.map(googleFamily).find((f) => f !== undefined && !CATALOG.some((c) => swapped(c) && familyKey(c.name) === familyKey(f.name)));
+  const found = keys.map(googleFamily).find((f) => f !== undefined && !CATALOG.some((c) => swapped(c) && familyKey(c.name) === familyKey(f.name)));
+  // the release the document's program comes from (Inter 3 for an embedded Inter 3), when it is an earlier one
+  const google = found && googleRelease(found, info.upem && info.revision !== undefined ? { upem: info.upem, revision: info.revision } : undefined);
   // an optical-size cut (Inter18pt-Bold): its family at that size
   const optical = opticalSize(info.name) ?? (info.familyName ? opticalSize(info.familyName) : null);
 

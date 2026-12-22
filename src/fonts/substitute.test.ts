@@ -398,3 +398,15 @@ test('fetched files match their pinned sums and read as TrueType', { skip: !onDi
   const c = readSfntInfo(new Uint8Array(readFileSync(new URL('Cousine-Regular.ttf', FONTS))))!;
   assert.equal(describeSource({ name: 'ABCDEF+Unrecognised', ...c }).fixed, true);
 });
+
+test('an embedded program from an earlier release of a Google Fonts family gets that release: Inter 3 (unitsPerEm 2816)', () => {
+  const s = top({ name: 'ABCDEF+Inter-Regular', upem: 2816, revision: 3.019 });
+  assert.equal(s.family, 'google:inter@3.019');
+  assert.equal(s.match, 'exact');
+  assert.equal(s.file, 'google/ofl/inter/3.019/Inter[slnt,wght].ttf');
+  assert.match(googleFileUrl(s.file)!, /^https:\/\/raw\.githubusercontent\.com\/google\/fonts\/2423d2aef61d0fc4cc2487b2482a006cc63108a3\/ofl\/inter\/Inter%5Bslnt%2Cwght%5D\.ttf$/);
+  assert.equal(googleFamilyOfFile(s.file)?.id, 'google:inter@3.019');
+  // the index's release for Inter 4, and for no program
+  assert.equal(top({ name: 'ABCDEF+Inter-Regular', upem: 2048, revision: 4.001 }).family, 'google:inter');
+  assert.equal(top({ name: 'ABCDEF+Inter-Regular' }).family, 'google:inter');
+});

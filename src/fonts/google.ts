@@ -5,6 +5,10 @@
 //
 // File names are 'google/<licence>/<family dir>/<file>' (google/ofl/inter/Inter[opsz,wght].ttf), so the registry and
 // the app can tell them from catalogue files.
+//
+// Earlier releases (RELEASES): a document whose embedded program is an older release of a family (Inter 3,
+// unitsPerEm 2816, where the index has Inter 4, 2048) gets that release, from the google/fonts commit that last had
+// it, so new text has the same outlines as the old. Their files are 'google/<licence>/<family dir>/<version>/<file>'.
 
 import type { Classification, Family, FontFileSpec, Licence, Script } from './catalog.ts';
 import { GOOGLE_FONTS_INDEX, GOOGLE_FONTS_INDEX_COMMIT } from './google-index.ts';
@@ -62,18 +66,62 @@ export function googleFamily(key: string): Family | undefined {
   return byKey!.get(key);
 }
 
+/** An earlier release of a family, told apart by its unitsPerEm and major version. */
+type Release = { key: string; version: string; upem: number; major: number; commit: string; dir: string; files: string };
+const RELEASES: Release[] = [
+  // Inter 3.019 (google/fonts until Inter 4.001); its default instance is Inter 3.19 Regular, outline for outline
+  { key: 'inter', version: '3.019', upem: 2816, major: 3, commit: '2423d2aef61d0fc4cc2487b2482a006cc63108a3', dir: 'ofl/inter', files: 'Inter[slnt,wght].ttf:100-900' },
+];
+
+/** The release of a Google Fonts family a document's embedded program comes from, when it is not the index's:
+ *  the same family (name, classification, licence) with that release's files. */
+export function googleRelease(fam: Family, program: { upem: number; revision: number } | undefined): Family {
+  if (!program || fam.tier !== 'google') return fam;
+  const r = RELEASES.find((x) => `google:${x.key}` === fam.id && x.upem === program.upem && Math.floor(program.revision) === x.major);
+  if (!r) return fam;
+  const files: FontFileSpec[] = r.files.split(' ').map((f) => {
+    const [file, weight, width, italic] = f.split(':');
+    return {
+      file: `${GOOGLE_FILE_PREFIX}${r.dir}/${r.version}/${file}`, src: { kind: 'url', url: repoUrlAt(r.commit, `${r.dir}/${file}`) }, bytes: 0,
+      weight: num(weight), ...(width ? { width: num(width) } : {}), italic: italic === 'i',
+    };
+  });
+  return { ...fam, id: `${fam.id}@${r.version}`, files, licenceSrc: { kind: 'url', url: repoUrlAt(r.commit, `${r.dir}/OFL.txt`) } };
+}
+
+/** The release a 'google/…' file belongs to, with the file's path in google/fonts; null for the index's files. */
+function releaseOfFile(file: string): { r: Release; path: string } | null {
+  for (const r of RELEASES) {
+    const pre = `${GOOGLE_FILE_PREFIX}${r.dir}/${r.version}/`;
+    if (file.startsWith(pre)) return { r, path: `${r.dir}/${file.slice(pre.length)}` };
+  }
+  return null;
+}
+
 /** The Google Fonts family a 'google/…' file belongs to. */
 export function googleFamilyOfFile(file: string): Family | undefined {
   if (!file.startsWith(GOOGLE_FILE_PREFIX)) return undefined;
   load();
+  const rel = releaseOfFile(file);
+  if (rel) {
+    const fam = byKey!.get(rel.r.key);
+    return fam ? googleRelease(fam, { upem: rel.r.upem, revision: rel.r.major }) : undefined;
+  }
   return byFile!.get(file);
 }
 
-/** Where a 'google/…' file is fetched from (the google/fonts repository at the index's commit); null for any other. */
+/** Where a 'google/…' file is fetched from (the google/fonts repository at the index's commit, or at its release's
+ *  commit); null for any other. */
 export function googleFileUrl(file: string): string | null {
-  return file.startsWith(GOOGLE_FILE_PREFIX) ? repoUrl(file.slice(GOOGLE_FILE_PREFIX.length)) : null;
+  if (!file.startsWith(GOOGLE_FILE_PREFIX)) return null;
+  const rel = releaseOfFile(file);
+  return rel ? repoUrlAt(rel.r.commit, rel.path) : repoUrl(file.slice(GOOGLE_FILE_PREFIX.length));
 }
 
 function repoUrl(path: string): string {
-  return `https://raw.githubusercontent.com/google/fonts/${GOOGLE_FONTS_INDEX_COMMIT}/${path.split('/').map(encodeURIComponent).join('/')}`;
+  return repoUrlAt(GOOGLE_FONTS_INDEX_COMMIT, path);
+}
+
+function repoUrlAt(commit: string, path: string): string {
+  return `https://raw.githubusercontent.com/google/fonts/${commit}/${path.split('/').map(encodeURIComponent).join('/')}`;
 }

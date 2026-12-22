@@ -21,7 +21,7 @@ export function dominantRun(runs: Run[]): Run | undefined {
 /** A lead-in's end: a colon, or a spaced dash, then spaces. */
 export const LEAD_END = /(?:[:：]|\s[–—-])\s*$/u;
 
-/** Two runs look the same (font, size, colour, weight, slant). */
-export function styleKeyOf(r: Pick<Run, 'font' | 'size' | 'color' | 'bold' | 'italic'>): string {
-  return `${r.font.source}|${r.font.name}|${r.size}|${r.color.join(',')}|${r.bold ? 1 : 0}${r.italic ? 1 : 0}`;
+/** Two runs look the same (font, size, colour, weight, slant, stroked bold). */
+export function styleKeyOf(r: Pick<Run, 'font' | 'size' | 'color' | 'bold' | 'italic' | 'strokeBold'>): string {
+  return `${r.font.source}|${r.font.name}|${r.size}|${r.color.join(',')}|${r.bold ? 1 : 0}${r.italic ? 1 : 0}|${r.strokeBold ?? 0}`;
 }

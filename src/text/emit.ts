@@ -23,6 +23,7 @@ export function emit(layout: Layout, at: { x: number; yTop: number }, fontKey: (
   let font = '';
   let size = NaN;
   let color = '';
+  let stroke = '0 Tr';
   let rise = 0;
   for (const line of layout.lines) {
     const first = line.runs.find((r) => r.glyphs.length)?.glyphs[0];
@@ -41,6 +42,11 @@ export function emit(layout: Layout, at: { x: number; yTop: number }, fontKey: (
       if (rgb !== color) {
         out.push(`${rgb} rg`);
         color = rgb;
+      }
+      const st = strokeOps(run, rgb);
+      if (st !== stroke) {
+        out.push(st);
+        stroke = st;
       }
       const scale = run.size / 1000;
       let parts: string[] = [];
@@ -80,11 +86,18 @@ export function emit(layout: Layout, at: { x: number; yTop: number }, fontKey: (
   return new TextEncoder().encode(out.join('\n') + '\n');
 }
 
+/** The text render state for a run: filled (0 Tr), or filled and stroked in its fill colour with its line width and
+ *  the default joins (a document's stroked bold, RunIn.stroke). */
+function strokeOps(run: LineRun, rgb: string): string {
+  return run.stroke ? `${rgb} RG ${num(run.stroke, 4)} w 0 j 10 M 2 Tr` : '0 Tr';
+}
+
 function emitVertical(layout: Layout, at: { x: number; yTop: number }, fontKey: (face: Face) => string): Uint8Array {
   const out: string[] = ['q', 'BT', '0 Tc 0 Tw 100 Tz 0 Ts 0 Tr'];
   let font = '';
   let size = NaN;
   let color = '';
+  let stroke = '0 Tr';
   let parts: string[] = [];
   let hex = '';
   const flushHex = () => {
@@ -120,6 +133,12 @@ function emitVertical(layout: Layout, at: { x: number; yTop: number }, fontKey: 
         flushTJ();
         out.push(`${rgb} rg`);
         color = rgb;
+      }
+      const st = strokeOps(run, rgb);
+      if (st !== stroke) {
+        flushTJ();
+        out.push(st);
+        stroke = st;
       }
       const scale = run.size / 1000;
       const upright = run.face.orientation === 'vertical';
