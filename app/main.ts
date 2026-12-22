@@ -80,7 +80,7 @@ const ui = {
   zoomOut: $<HTMLButtonElement>('zoom-out'), zoomIn: $<HTMLButtonElement>('zoom-in'), zoomSel: $<HTMLSelectElement>('zoom-sel'),
   fitWidth: $<HTMLButtonElement>('fit-width'), fitPageZoom: $<HTMLButtonElement>('fit-page'),
   undo: $<HTMLButtonElement>('undo'), redo: $<HTMLButtonElement>('redo'),
-  export: $<HTMLButtonElement>('export'), download: $<HTMLAnchorElement>('download'),
+  export: $<HTMLButtonElement>('export'), rewrite: $<HTMLButtonElement>('rewrite'), download: $<HTMLAnchorElement>('download'),
   typo: $<HTMLElement>('typo'), scope: $<HTMLDivElement>('scope'), paraN: $<HTMLSpanElement>('para-n'),
   font: $<HTMLSelectElement>('font'), fontNote: $<HTMLDivElement>('font-note'), size: $<HTMLInputElement>('size'),
   bold: $<HTMLButtonElement>('bold'), italic: $<HTMLButtonElement>('italic'), underline: $<HTMLButtonElement>('underline'),
@@ -1107,6 +1107,7 @@ function updateCards() {
   ui.undo.disabled = !editor?.canUndo;
   ui.redo.disabled = !editor?.canRedo;
   ui.export.disabled = !doc || exportPending > 0 || (!!connector && !connector.canExport);
+  ui.rewrite.disabled = !doc;
   connector?.selection?.(sel?.page ?? null, sel?.id ?? null);
   for (const t of tools) t.hooks.updated?.();
   if (!sel || !editor || !fonts) { ui.typo.setAttribute('aria-disabled', 'true'); return; }
@@ -1354,6 +1355,25 @@ const reportClick = (e: Event) => {
   select(n, b.dataset.box!);
 };
 ui.exportBody.addEventListener('click', reportClick);
+
+// ── re-render all text ──────────────────────────────────────────────────────────────────────────────────────
+// Every editable box on every page is marked edited (one undo step), so export sets all the text anew and it is all
+// drawn the same way, not only the boxes edited by hand.
+ui.rewrite.addEventListener('click', () => {
+  if (!doc || !editor || !history) return;
+  if (editing) stopEditing();
+  const loading = Array.from(doc.pages).filter((p) => !p).length;
+  if (loading) { msg(`${loading} page${loading === 1 ? ' is' : 's are'} still loading. Try again when every page is shown.`); return; }
+  let boxes = 0, pages = 0;
+  history.group(() => doc!.pages.forEach((_, n) => {
+    const k = editor!.rewriteAll(n).length;
+    if (k) { boxes += k; pages++; }
+  }));
+  const locked = doc.pages.reduce((k, p) => k + p.boxes.filter((b) => b.locked && b.paragraphs.some((q) => q.runs.some((r) => r.text.trim()))).length, 0);
+  const kept = locked ? ` ${locked} box${locked === 1 ? '' : 'es'} cannot be edited and stay${locked === 1 ? 's' : ''} as ${locked === 1 ? 'it is' : 'they are'}.` : '';
+  msg(boxes ? `All text is set anew: ${boxes} box${boxes === 1 ? '' : 'es'} on ${pages} page${pages === 1 ? '' : 's'}. Undo reverses it.${kept}`
+    : `Every editable box is already set anew.${kept}`);
+});
 
 // ── export ──────────────────────────────────────────────────────────────────────────────────────────────────
 ui.export.addEventListener('click', async () => {

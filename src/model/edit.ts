@@ -339,6 +339,19 @@ export class Editor {
     return out;
   }
 
+  /**
+   * Every box on the page with text that may be edited and is not yet edited is marked edited, as one undoable step,
+   * so export sets all of the page's text anew, in the same faces and the same way as text edited by hand. Locked
+   * boxes stay as they are. Returns the ids of the boxes marked.
+   */
+  rewriteAll(page: number): string[] {
+    const pg = this.page(page);
+    const ids = new Set(pg.boxes.filter((b) => !b.locked && !b.edited && b.paragraphs.some((p) => p.runs.some((r) => r.text.trim()))).map((b) => b.id));
+    if (!ids.size) return [];
+    this.pageEdit(page, 'rewrite all', (p) => { for (const b of p.boxes) if (ids.has(b.id)) b.edited = true; });
+    return [...ids];
+  }
+
   // ── undo / redo ──────────────────────────────────────────────────────────
 
   undo(): Edit | null {

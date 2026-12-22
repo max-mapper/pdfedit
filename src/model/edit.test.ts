@@ -226,3 +226,23 @@ test('bold styles: a stroked bold run is the regular face stroked as drawn, a bo
     assert.equal(b.paragraphs[1].runs[0].strokeBold, undefined);
   } finally { fonts.setBoldStyle({ kind: 'document' }); }
 });
+
+test('rewriteAll marks every editable box with text as edited, as one undo step; locked and empty boxes stay', () => {
+  const a = box('a', { x0: 100, x1: 300, y0: 700, y1: 720 }, [para('One')]);
+  const l = box('l', { x0: 100, x1: 300, y0: 660, y1: 680 }, [para('Locked')]);
+  l.locked = 'no exact match for its font';
+  const e = box('e', { x0: 100, x1: 300, y0: 620, y1: 640 }, [para(' ')]);
+  const done = box('d', { x0: 100, x1: 300, y0: 580, y1: 600 }, [para('Done')]);
+  const ed = new Editor(docOf(a, l, e, done), fonts);
+  ed.setText(0, 'd', 0, 'Done!');
+  assert.deepEqual(ed.rewriteAll(0), ['a']);
+  assert.equal(ed.box(0, 'a').edited, true);
+  assert.equal(ed.box(0, 'l').edited, false);
+  assert.equal(ed.box(0, 'e').edited, false);
+  assert.equal(textOf(ed, 'a'), 'One', 'the text is unchanged');
+  ed.undo();
+  assert.equal(ed.box(0, 'a').edited, false);
+  assert.equal(ed.box(0, 'd').edited, true, 'the edit before it stays');
+  assert.deepEqual(ed.rewriteAll(0), ['a']);
+  assert.deepEqual(ed.rewriteAll(0), [], 'nothing left to mark');
+});
