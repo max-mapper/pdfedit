@@ -19,7 +19,7 @@ export type Req =
   /** A newer edit on page `n`: queued commits of older versions are skipped. */
   | { kind: 'invalidate'; n: number; version: number }
   /** The final export of the whole document. */
-  | { kind: 'export'; id: number; doc: Doc; exact: boolean; bold: BoldStyle }
+  | { kind: 'export'; id: number; doc: Doc; exact: boolean; bold: BoldStyle; removeMetadata: boolean }
   /** A worker op (app/ops/*.ts) by name, answered with 'op-result' and the same id. */
   | { kind: 'op'; id: number; op: string; args: unknown };
 

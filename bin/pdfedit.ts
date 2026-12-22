@@ -7,6 +7,8 @@
 //        [--bold document|bold|semibold|face:<weight>|stroke|stroke:<width>: how bold text is drawn, default document]
 //        [--report <report.json>] [--verify-report: write a failed verification into the report instead of failing]
 //        exact paragraph replacements; pairs.json: [{ "from": "...", "to": "..." }] or { "<from>": "<to>" }
+//   node bin/pdfedit.ts metadata <in.pdf> [--remove <out.pdf>]                the metadata (/Info, XMP, application data);
+//        --remove writes a copy without it, in full with only the objects in use, so the old values are not kept
 // More commands load from bin/commands/<name>.ts when present (each exports run(argv) and starts with its usage lines).
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { openPdfium } from '../src/engine/pdfium.ts';
@@ -15,6 +17,8 @@ import { readPage } from '../src/model/build.ts';
 import { replaceText } from '../src/export/replace.ts';
 import { parseBoldStyle } from '../src/model/fonts.ts';
 import { listObjects, objectLine } from '../src/objects/list.ts';
+import { openForEdit } from '../src/pdf/edit.ts';
+import { findMetadata } from '../src/pdf/metadata.ts';
 
 const COMMANDS = new URL('./commands/', import.meta.url);
 const argv = process.argv.slice(2);
@@ -62,6 +66,15 @@ if (cmd === 'detect' && a) {
   const reportPath = flag('--report');
   if (reportPath) writeFileSync(reportPath, JSON.stringify({ summary, replaced: res.replaced, overflow: res.overflow, substitutions: res.substitutions, export: res.export }, null, 1));
   console.log(JSON.stringify(summary));
+} else if (cmd === 'metadata' && a) {
+  const edit = await openForEdit(new Uint8Array(readFileSync(a)));
+  const out = flag('--remove');
+  if (!out) console.log(JSON.stringify(findMetadata(edit.context), null, 1));
+  else {
+    const removed = edit.stripMetadata();
+    writeFileSync(out, edit.save());
+    console.log(JSON.stringify({ out, removed }, null, 1));
+  }
 } else if (cmd && extra().includes(`${cmd}.ts`)) {
   const mod = (await import(new URL(`${cmd}.ts`, COMMANDS).href)) as { run(args: string[]): Promise<void> };
   await mod.run(argv.slice(1));

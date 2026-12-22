@@ -139,7 +139,7 @@ async function exportAll(m: Extract<Req, { kind: 'export' }>): Promise<void> {
   const cache = new LayoutCache(F);
   const kept = m.exact ? keepInexact(m.doc, cache, F) : new Map<number, { box: string; reason: string }[]>();
   try {
-    const { bytes, report } = await exportDoc(original, m.doc, (pn, b) => cache.get(pn, b), exportOptions(F, pdfium));
+    const { bytes, report } = await exportDoc(original, m.doc, (pn, b) => cache.get(pn, b), { ...exportOptions(F, pdfium), removeMetadata: m.removeMetadata });
     for (const [n, list] of kept) {
       const pr = report.pages.find((p) => p.page === n);
       if (pr) pr.skipped.push(...list);

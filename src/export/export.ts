@@ -36,6 +36,7 @@ import { diffOutside } from '../engine/diff.ts';
 import { openForEdit, type PageResources, type PdfEdit } from '../pdf/edit.ts';
 import { inheritedResources, lookupByName, resolve, type FontInfo } from '../pdf/fonts.ts';
 import { readTail } from '../pdf/incremental.ts';
+import { describeMetadata, hasMetadata } from '../pdf/metadata.ts';
 import { matchObjects, type ObjectKey, type SiteKey } from '../pdf/match.ts';
 import { apply, mul, type Op, type TextShow } from '../pdf/ops.ts';
 import { blankOutDetailed, fmtNum, replacementFor, type Replacement } from '../pdf/surgery.ts';
@@ -59,6 +60,9 @@ import { documentFontCoverage, missingFrom, nodeShippedFaces, pickSubstitute, ty
 export type ExportOptions = {
   /** Incremental update (default) or a full rewrite. */
   incremental?: boolean;
+  /** Remove the document's metadata (src/pdf/metadata.ts): the output is then a full rewrite of only the objects in
+   *  use, so no earlier version of it is kept, and the report lists what was removed. */
+  removeMetadata?: boolean;
   /** Run the verification pass (default true). 'report': run it, but return the report instead of throwing. */
   verify?: boolean | 'report';
   /** Resolves a run's FontRef to the Face its glyph IDs came from, for runs that do not carry their `face`.
@@ -504,8 +508,8 @@ export async function exportDoc(
     throw new ExportError(report);
   }
   const { edit, decrypted, repaired, notes } = prepared;
-  const incremental = opts.incremental !== false && !decrypted && !repaired;
-  if (opts.incremental !== false && !incremental) notes.push('an incremental update was asked for; the copy is written with a full save instead');
+  const incremental = opts.incremental !== false && !decrypted && !repaired && !opts.removeMetadata;
+  if (opts.incremental !== false && !incremental && !opts.removeMetadata) notes.push('an incremental update was asked for; the copy is written with a full save instead');
   const ctx = edit.context;
   const editedPages = doc.pages.filter((p) => p.boxes.some((b) => b.edited) || wanted(p));
 
@@ -891,6 +895,12 @@ export async function exportDoc(
     plan.report.growth = (plan.report.contentBytes + plan.report.fontBytes) / original.length;
   }
   const written = plans.filter((p) => p.cands.length || p.wrote);
+  if (opts.removeMetadata) {
+    const removed = edit.stripMetadata();
+    notes.push(hasMetadata(removed)
+      ? `Metadata removed: ${describeMetadata(removed)}. The file is written in full with only the objects in use, so no earlier version of it is kept.`
+      : 'The document has no metadata. The file is written in full with only the objects in use, so no earlier version of it is kept.');
+  }
   const bytes = edit.save({ incremental });
 
   const report: ExportReport = {

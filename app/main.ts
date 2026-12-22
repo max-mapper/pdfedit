@@ -30,6 +30,7 @@
 import { faceGroups, catalogLabel } from './fontpicker.ts';
 import { prepareSubstitutes } from '../src/fonts/apply.ts';
 import { parseFontName } from '../src/fonts/substitute.ts';
+import { describeMetadata, hasMetadata, type MetadataFound } from '../src/pdf/metadata.ts';
 import { loadAppFonts, oflUrl } from './assets.ts';
 import { availableTools, type BoxNote, type ToolHooks, type ToolHost } from './toolhost.ts';
 import { loadConnector, type Connector, type ConnectorHost } from './connector.ts';
@@ -80,7 +81,7 @@ const ui = {
   zoomOut: $<HTMLButtonElement>('zoom-out'), zoomIn: $<HTMLButtonElement>('zoom-in'), zoomSel: $<HTMLSelectElement>('zoom-sel'),
   fitWidth: $<HTMLButtonElement>('fit-width'), fitPageZoom: $<HTMLButtonElement>('fit-page'),
   undo: $<HTMLButtonElement>('undo'), redo: $<HTMLButtonElement>('redo'),
-  export: $<HTMLButtonElement>('export'), rewrite: $<HTMLButtonElement>('rewrite'), download: $<HTMLAnchorElement>('download'),
+  export: $<HTMLButtonElement>('export'), rewrite: $<HTMLButtonElement>('rewrite'), stripMeta: $<HTMLButtonElement>('strip-meta'), download: $<HTMLAnchorElement>('download'),
   typo: $<HTMLElement>('typo'), scope: $<HTMLDivElement>('scope'), paraN: $<HTMLSpanElement>('para-n'),
   font: $<HTMLSelectElement>('font'), fontNote: $<HTMLDivElement>('font-note'), size: $<HTMLInputElement>('size'),
   bold: $<HTMLButtonElement>('bold'), italic: $<HTMLButtonElement>('italic'), underline: $<HTMLButtonElement>('underline'),
@@ -1110,6 +1111,7 @@ function updateCards() {
   ui.redo.disabled = !editor?.canRedo;
   ui.export.disabled = !doc || exportPending > 0 || (!!connector && !connector.canExport);
   ui.rewrite.disabled = !doc;
+  ui.stripMeta.disabled = !doc;
   connector?.selection?.(sel?.page ?? null, sel?.id ?? null);
   for (const t of tools) t.hooks.updated?.();
   if (!sel || !editor || !fonts) { ui.typo.setAttribute('aria-disabled', 'true'); return; }
@@ -1358,6 +1360,20 @@ const reportClick = (e: Event) => {
 };
 ui.exportBody.addEventListener('click', reportClick);
 
+// ── remove metadata ─────────────────────────────────────────────────────────────────────────────────────────
+// A setting for export (src/pdf/metadata.ts): on, the exported file has no metadata and is written in full, so no
+// earlier version of it is left in the file. Pressing it lists what the document has.
+const removeMetadata = () => ui.stripMeta.getAttribute('aria-pressed') === 'true';
+ui.stripMeta.addEventListener('click', async () => {
+  const on = !removeMetadata();
+  ui.stripMeta.setAttribute('aria-pressed', String(on));
+  if (!on) { msg('The metadata is kept on export.'); return; }
+  try {
+    const m = await callWorker<MetadataFound>('metadata');
+    msg(hasMetadata(m) ? `On export, the metadata is removed: ${describeMetadata(m)}.` : 'This PDF has no metadata. On export, the file is written in full, without earlier versions.');
+  } catch { msg('On export, the metadata is removed.'); }
+});
+
 // ── re-render all text ──────────────────────────────────────────────────────────────────────────────────────
 // Every editable box on every page is marked edited (one undo step), so export sets all the text anew and it is all
 // drawn the same way, not only the boxes edited by hand.
@@ -1404,7 +1420,7 @@ ui.export.addEventListener('click', async () => {
   ui.export.disabled = true;
   ui.export.textContent = 'Exporting…';
   ui.exportBody.replaceChildren(h('p', { class: 'muted' }, 'Writing and verifying…'));
-  send({ kind: 'export', id: exportPending, doc: { pages: doc.pages }, exact: !ui.substitute.checked, bold: boldStyle() });
+  send({ kind: 'export', id: exportPending, doc: { pages: doc.pages }, exact: !ui.substitute.checked, bold: boldStyle(), removeMetadata: removeMetadata() });
 });
 function onExported(m: Extract<Res, { kind: 'exported' }>) {
   if (m.id !== exportPending) return;

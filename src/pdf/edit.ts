@@ -14,6 +14,7 @@ import {
 import { fontInfoFromDict, inheritedResources, lookupByName, pageFontDict, resolve, type FontInfo } from './fonts.ts';
 import { decodeFilters, type DecodeParms, type FilterSpec } from './filters.ts';
 import { readTail, writeFull, writeIncremental, type OriginalTail } from './incremental.ts';
+import { reachableObjects, removeMetadata, type MetadataFound } from './metadata.ts';
 
 function filterList(context: PDFContext, o: PDFObject | undefined): string[] {
   const v = resolve(context, o);
@@ -76,6 +77,7 @@ export class PdfEdit {
   readonly #bracketed = new Set<number>();
   #pushRef: PDFRef | null = null;
   #popRef: PDFRef | null = null;
+  #metadataRemoved = false;
 
   constructor(original: Uint8Array, doc: PDFDocument, tail: OriginalTail) {
     this.#original = original;
@@ -253,12 +255,23 @@ export class PdfEdit {
     return [...out.values()].sort((a, b) => a[0].objectNumber - b[0].objectNumber);
   }
 
-  /** Incremental by default: the original bytes, then the changed and new objects, an xref and a trailer. */
+  /** Removes the document's metadata (src/pdf/metadata.ts); returns what was there. The next save is a full rewrite
+   *  of only the objects still in use, whatever it is asked for, so no earlier version of the metadata is kept. */
+  stripMetadata(): MetadataFound {
+    this.#metadataRemoved = true;
+    return removeMetadata(this.context);
+  }
+
+  get metadataRemoved(): boolean { return this.#metadataRemoved; }
+
+  /** Incremental by default: the original bytes, then the changed and new objects, an xref and a trailer. After
+   *  stripMetadata, a full rewrite of the objects reachable from the trailer. */
   save(opts: { incremental?: boolean } = {}): Uint8Array {
     const t = this.context.trailerInfo;
     if (t.Encrypt) throw new Error('pdfedit: encrypted PDFs are not supported');
     if (!t.Root) throw new Error('pdfedit: the document has no /Root');
     const trailer = { Root: t.Root, Info: t.Info, ID: t.ID };
+    if (this.#metadataRemoved) return writeFull(this.#original, this.context, trailer, reachableObjects(this.context, [t.Root, t.Info]));
     if (opts.incremental === false) return writeFull(this.#original, this.context, trailer);
     const changed = this.changedObjects();
     if (!changed.length) return this.#original.slice();

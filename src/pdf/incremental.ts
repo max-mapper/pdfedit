@@ -353,14 +353,16 @@ export function writeIncremental(
   return out.bytes();
 }
 
-/** A complete file: header, every object of the context, a classic table and trailer. Synchronous. */
-export function writeFull(original: Uint8Array, context: PDFContext, trailer: TrailerInfo): Uint8Array {
+/** A complete file: header, every object of the context (only those numbered in `only`, when given), a classic table
+ *  and trailer. Synchronous. */
+export function writeFull(original: Uint8Array, context: PDFContext, trailer: TrailerInfo, only?: ReadonlySet<number>): Uint8Array {
   const m = /%PDF-(\d\.\d)/.exec(ascii(original, 0, 1024));
   const out = new Out();
   out.push(`%PDF-${m ? m[1] : '1.7'}\n`);
   out.push(Uint8Array.from([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
   const offsets = new Map<number, { offset: number; gen: number }>();
   for (const [ref, obj] of context.enumerateIndirectObjects()) {
+    if (only && !only.has(ref.objectNumber)) continue;
     offsets.set(ref.objectNumber, { offset: out.length, gen: ref.generationNumber });
     out.push(serializeIndirect(ref, obj));
   }
