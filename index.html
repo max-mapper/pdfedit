@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>pdfedit</title>
 <link rel="icon" href="data:,">
-  <script type="module" crossorigin src="./assets/index-DvjSQ0fE.js"></script>
+  <script type="module" crossorigin src="./assets/index-DI8mr-j2.js"></script>
   <link rel="stylesheet" crossorigin href="./assets/index-kFoWOgX8.css">
 </head>
 <body>
@@ -47,6 +47,7 @@
   </div>
   <div class="grp">
     <a id="download" class="button" hidden>Download</a>
+    <button id="rewrite" disabled title="Set all the text in the PDF anew, the same way as text you edit, so it is all drawn alike (one undo step). Boxes that cannot be edited stay as they are.">Re-render all text</button>
     <button id="export" class="primary" disabled title="Write the edits into the PDF (incremental save) and verify the result">Export PDF</button>
   </div>
 </header>
@@ -154,6 +155,7 @@
         <li><b>Split</b> cuts the box at the caret. Shift-click a second box, then <b>Merge</b> joins it into the first.</li>
         <li><kbd>Delete</kbd> on a selected box (not editing) clears its text.</li>
         <li>Text is set in the document font's own family (such as Inter). A box in a font with no exact match stays as it is and cannot be edited, unless <b>Substitute fonts</b> is ticked: then it is set in the closest open font.</li>
+        <li><b>Re-render all text</b> sets every editable box anew, as if each were edited, so all the text is drawn the same way; undo reverses it.</li>
         <li>The <b>Bold</b> menu sets how bold text you edit is drawn. <b>As drawn</b> keeps the document's way: a bold face, or the regular face with an outline. <b>Bold face</b> and <b>semibold face</b> use the font's face of that weight; <b>outline</b> draws the regular face with an outline.</li>
       </ul>
     </section>
